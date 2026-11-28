@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 160" role="img" aria-label="Dokkaebi — agentic work observatory">
+<rect x="6" y="6" width="388" height="148" rx="26" fill="#18181b" stroke="#f4f4f5" stroke-width="5.5"/>
+<rect x="56" y="32" width="288" height="13" rx="6.5" fill="#f4f4f5"/>
+<rect x="178" y="22" width="44" height="20" rx="10.0" fill="#f4f4f5"/>
+<ellipse cx="150" cy="58" rx="22" ry="10" fill="none" stroke="#f4f4f5" stroke-width="5.5"/><circle cx="150" cy="58" r="3.5" fill="#f4f4f5"/>
+<ellipse cx="250" cy="58" rx="22" ry="10" fill="none" stroke="#f4f4f5" stroke-width="5.5"/><circle cx="250" cy="58" r="3.5" fill="#f4f4f5"/>
+<ellipse cx="100" cy="88" rx="28" ry="9.5" fill="none" stroke="#f4f4f5" stroke-width="5.5"/><circle cx="100" cy="88" r="3.5" fill="#f4f4f5"/>
+<ellipse cx="300" cy="88" rx="28" ry="9.5" fill="none" stroke="#f4f4f5" stroke-width="5.5"/><circle cx="300" cy="88" r="3.5" fill="#f4f4f5"/>
+<path d="M 60 100 A 140.0 30.0 0 0 0 340 100 Z" fill="#18181b" stroke="#f4f4f5" stroke-width="5.5"/>
+<rect x="76.0" y="101" width="24" height="16" rx="6.666666666666667" fill="#f4f4f5"/>
+<rect x="113.3" y="101" width="24" height="16" rx="6.666666666666667" fill="#f4f4f5"/>
+<rect x="150.7" y="101" width="24" height="16" rx="6.666666666666667" fill="#f4f4f5"/>
+<rect x="188.0" y="101" width="24" height="16" rx="6.666666666666667" fill="#f4f4f5"/>
+<rect x="225.3" y="101" width="24" height="16" rx="6.666666666666667" fill="#f4f4f5"/>
+<rect x="262.7" y="101" width="24" height="16" rx="6.666666666666667" fill="#f4f4f5"/>
+<rect x="300.0" y="101" width="24" height="16" rx="6.666666666666667" fill="#f4f4f5"/>
+</svg>

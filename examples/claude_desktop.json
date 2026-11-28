@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "dokkaebi": {
+      "command": "python",
+      "args": ["-m", "dokkaebi_mcp"],
+      "cwd": "D:/AI_dev/Proj-dokkaebi",
+      "env": {
+        "DOKKAEBI_TOKEN": "dkb_paste-your-user-token-here",
+        "DOKKAEBI_DATABASE_URL": "sqlite:///D:/AI_dev/Proj-dokkaebi/dokkaebi.db"
+      }
+    }
+  }
+}

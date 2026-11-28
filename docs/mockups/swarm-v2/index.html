@@ -1,0 +1,1894 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swarm v2 — interactive concept (for approval)</title>
+<style>
+  :root{
+    --bg:#0b0b0f; --panel:#101014; --line:#27272a; --line2:#3f3f46;
+    --txt:#e4e4e7; --dim:#a1a1aa; --faint:#71717a; --zinc:#3f3f46;
+    --cyan:#22d3ee; --violet:#a78bfa; --amber:#fbbf24; --pink:#e879f9;
+    --green:#4ade80; --red:#f87171;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg); color:var(--txt);
+    font:13px/1.45 system-ui, "Segoe UI", Roboto, sans-serif;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  button{font:inherit; color:inherit; background:none; border:none; cursor:pointer;}
+  input,select,textarea{font:inherit; color:var(--txt);}
+  .tag{font-size:9px; letter-spacing:.08em; text-transform:uppercase; font-weight:600;}
+  .lbl{font-size:9.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin-bottom:7px;}
+
+  /* ── header ─────────────────────────────────────────── */
+  header{
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    padding:10px 16px; border-bottom:1px solid var(--line); background:#0d0d11;
+  }
+  header h1{font-size:14px; font-weight:650; letter-spacing:.01em;}
+  header .sub{font-size:11px; color:var(--faint);}
+  .seg{display:flex; border:1px solid var(--line2); border-radius:8px; overflow:hidden;}
+  .seg button{padding:5px 12px; font-size:12px; color:var(--dim); background:#111114;}
+  .seg button.on{background:#e4e4e7; color:#0a0a0a; font-weight:600;}
+  .seg button .n{opacity:.6; font-size:10px; margin-left:4px;}
+  .chips{display:flex; gap:6px; align-items:center; flex-wrap:wrap;}
+  .chip{border:1px solid var(--line); border-radius:7px; padding:4px 10px; font-size:11.5px; color:var(--dim); background:#111114;}
+  .chip.on{border-color:rgba(34,211,238,.55); color:#a5f3fc; background:rgba(34,211,238,.08);}
+  #search{border:1px solid var(--line); border-radius:7px; background:#111114; padding:4px 10px; font-size:11.5px; width:150px; outline:none;}
+  #search:focus{border-color:var(--line2);}
+  .ml-auto{margin-left:auto;}
+  .hbtn{border:1px solid var(--line); border-radius:7px; padding:4px 10px; font-size:11.5px; color:var(--dim); background:#111114;}
+  .hbtn:hover{border-color:var(--line2); color:var(--txt);}
+
+  /* ── layout ─────────────────────────────────────────── */
+  main{display:flex; flex:1; min-height:0;}
+  aside#tray{
+    width:220px; border-right:1px solid var(--line); background:#0d0d11;
+    display:flex; flex-direction:column; transition:width .2s ease;
+  }
+  aside#tray.closed{width:44px;}
+  .trayHead{display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border-bottom:1px solid var(--line); gap:8px; min-height:54px;}
+  .trayText{flex:1; min-width:0;}
+  .traySub{font-size:10px; color:#52525b; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .traySide{display:flex; flex-direction:column; align-items:center; gap:3px; flex:none;}
+  .trayCount{font-size:9.5px; color:var(--faint); font-family:ui-monospace,monospace; display:none;}
+  .trayBody{flex:1; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:8px;}
+  .trayBtn{border:1px solid var(--line); border-radius:6px; padding:2px 7px; font-size:11px; color:var(--faint);}
+  .trayBtn:hover{color:var(--txt); border-color:var(--line2);}
+  aside#tray.closed .trayText{display:none;}
+  aside#tray.closed .trayHead{justify-content:center; padding:10px 4px;}
+  aside#tray.closed .trayCount{display:block;}
+  aside#tray.closed .trayBody{display:none;}
+
+  .cardMini{
+    border:1px solid var(--line); background:#141419; border-radius:9px; padding:8px 9px;
+    cursor:grab; user-select:none;
+  }
+  .cardMini:active{cursor:grabbing;}
+  .cardMini .row1{display:flex; justify-content:space-between; align-items:center; font-size:9.5px; font-weight:650; letter-spacing:.06em; text-transform:uppercase;}
+  .cardMini .ttl{margin-top:4px; font-size:12px; color:var(--txt); line-height:1.3;}
+  .cardMini .row2{margin-top:4px; font-size:10px; color:var(--faint); display:flex; justify-content:space-between;}
+  .dot{width:6px; height:6px; border-radius:50%; display:inline-block;}
+  .st-active{color:var(--green);} .st-active .dot,.dot.active{background:var(--green);}
+  .st-completed{color:var(--cyan);} .dot.completed{background:var(--cyan);}
+  .st-paused{color:var(--amber);} .dot.paused{background:var(--amber);}
+  .st-handoff{color:var(--violet);} .dot.handoff{background:var(--violet);}
+  .st-failed{color:var(--red);} .dot.failed{background:var(--red);}
+  .typeIcon{font-weight:700;}
+
+  /* ── canvas ─────────────────────────────────────────── */
+  #canvasWrap{flex:1; min-width:0; position:relative; display:flex; flex-direction:column;}
+  #hintbar{
+    display:none; align-items:center; gap:10px; padding:7px 14px; font-size:12px; flex-wrap:wrap;
+    background:rgba(251,191,36,.07); border-bottom:1px solid rgba(251,191,36,.35); color:#fde68a;
+  }
+  #hintbar.show{display:flex;}
+  #canvas{
+    flex:1; position:relative; overflow:hidden;
+    background:radial-gradient(circle, rgba(255,255,255,.045) 1px, transparent 1.4px) 0 0/26px 26px, #0b0b0f;
+    cursor:default;
+  }
+  #world{position:absolute; left:0; top:0; transform-origin:0 0;}
+  #wires{position:absolute; left:0; top:0; pointer-events:none;}
+  #feed{position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:15; overflow:visible;}
+
+  /* ── circles ────────────────────────────────────────── */
+  .circle{position:absolute; transition:opacity .18s ease, filter .18s ease;}
+  .circle .skin,.circle .skinIn{position:absolute; left:0; top:0; width:100%; height:100%;}
+  .kind-project .skin{border-radius:50%; background:#3f3f46;}
+  .kind-project .skinIn{border-radius:50%; background:radial-gradient(circle at 38% 30%, #1b1b21, #101014 70%);}
+  .kind-mutual .skin{border-radius:26%; background:var(--violet);}
+  .kind-mutual .skinIn{border-radius:24%; inset:3px; left:3px; top:3px; width:calc(100% - 6px); height:calc(100% - 6px); background:radial-gradient(circle at 38% 30%, #1c1826, #110f16 72%);}
+  .kind-project .skinIn{inset:3px; left:3px; top:3px; width:calc(100% - 6px); height:calc(100% - 6px);}
+  .circle .face{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; padding:14% 10%; text-align:center; pointer-events:none;}
+  .circle .face > *{pointer-events:auto;}
+  .cName{font-size:13px; font-weight:650; letter-spacing:.01em; display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:center;}
+  .cSub{font-size:10px; color:var(--faint); font-family:ui-monospace, monospace; margin-top:3px;}
+  .cBtns{display:flex; gap:4px; flex-wrap:wrap; justify-content:center; margin-top:8px;}
+  .cbtn{border:1px solid var(--line2); background:rgba(9,9,12,.85); border-radius:6px; padding:2.5px 8px; font-size:10.5px; color:#d4d4d8; transition:all .12s;}
+  .cbtn:hover{border-color:rgba(34,211,238,.6); color:#a5f3fc;}
+  .cbtn.warn:hover{border-color:rgba(251,191,36,.7); color:#fde68a;}
+  .cbtn.danger{color:#fca5a5; border-color:rgba(248,113,113,.5);}
+  .cbtn.danger:hover{border-color:rgba(248,113,113,.85); color:#fecaca; background:rgba(248,113,113,.08);}
+  .badge{font-size:8.5px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; padding:1px 5px; border-radius:4px; border:1px solid;}
+  .b-live{color:#67e8f9; border-color:rgba(34,211,238,.5); background:rgba(34,211,238,.1);}
+  .b-arch{color:#a1a1aa; border-color:var(--line2); background:#18181b;}
+  .b-mut{color:#ddd6fe; border-color:rgba(167,139,250,.6); background:rgba(167,139,250,.14);}
+  .b-del{color:#bbf7d0; border-color:rgba(74,222,128,.55); background:rgba(74,222,128,.1);}
+  .chipsIn{display:flex; flex-direction:column; gap:5px; width:100%; margin-top:8px;}
+  .chipJob{
+    border:1px solid var(--line); background:rgba(10,10,14,.8); border-radius:7px;
+    padding:4.5px 8px; font-size:11px; display:flex; align-items:center; gap:6px;
+    cursor:grab; user-select:none; text-align:left;
+  }
+  .chipJob:active{cursor:grabbing;}
+  .chipJob .t{flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .chipJob.shared{border-color:rgba(167,139,250,.5);}
+  .chipJob.fromMutual{border:1.5px dashed rgba(167,139,250,.85); background:rgba(167,139,250,.05);}
+  .circle.ghost{opacity:.07;}
+  .circle.filterout{opacity:.05; pointer-events:none;}
+  .circle.sel .skin{background:var(--cyan);}
+  .circle.sel .skinIn{background:radial-gradient(circle at 38% 30%, #101c22, #0d1216 70%);}
+  .circle.dropHot{filter:drop-shadow(0 0 16px rgba(34,211,238,.45)); z-index:45;}
+  .circle.dropHot .skin{background:var(--cyan); box-shadow:0 0 0 5px rgba(34,211,238,.28);}
+  /* live drop feedback: target stands out, the other job cards recede */
+  .chipJob{transition:opacity .12s ease;}
+  body.jobDim .chipJob, body.jobDim .cardMini, body.jobDim .revCard{opacity:.3;}
+  body.jobDim .dropHot .chipJob{opacity:.85;}
+  .plus.dropHot{border-color:var(--cyan); box-shadow:0 0 0 6px rgba(34,211,238,.2); color:#a5f3fc;}
+  /* during a job drag: ghost circles become visible drop candidates (cyan ring); hovering a valid target stays strongest */
+  body.jobDrag .circle.ghost{opacity:.6;}
+  body.jobDrag .circle.ghost .skin{box-shadow:0 0 0 3px rgba(34,211,238,.25), 0 0 18px rgba(34,211,238,.18);}
+  body.jobDrag .circle.dropHot{filter:drop-shadow(0 0 20px rgba(34,211,238,.65));}
+  body.jobDrag .circle.dropHot .skin{background:var(--cyan); box-shadow:0 0 0 6px rgba(34,211,238,.4), 0 0 28px rgba(34,211,238,.6);}
+  body.jobDrag .plus{border-color:rgba(34,211,238,.55);}
+  .circle.arch{filter:saturate(.45) brightness(.82);}
+  .circle.arch .skin{background:#52525b;}
+  .circle.arch .skinIn{background:#131316;}
+  .circle.deliv{filter:saturate(.9) brightness(.92);}
+  .circle.deliv .skin{background:#3f6249;}
+  .circle.deliv .skinIn{background:radial-gradient(circle at 38% 30%, #131d15, #0f1410 72%);}
+  .circle.mergeSrc{animation:mergePulse 1.4s ease-in-out infinite;}
+  .circle.mergeSrc .skin{background:var(--amber);}
+  .circle.mergeTarget .skin{background:var(--amber); opacity:.85;}
+  @keyframes mergePulse{0%,100%{filter:drop-shadow(0 0 4px rgba(251,191,36,.25));}50%{filter:drop-shadow(0 0 22px rgba(251,191,36,.6));}}
+  .archLine{margin-top:8px; font-size:10px; color:var(--faint); display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:center;}
+  .archLine .undo{border:1px solid var(--line2); border-radius:5px; padding:1.5px 7px; font-size:10px; color:#d4d4d8;}
+  .archLine .undo:hover{border-color:var(--amber); color:#fde68a;}
+  .delivLine{margin-top:8px; font-size:10px; color:#86efac; display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:center; opacity:.85;}
+  .lockNote{font-size:10px; color:#86efac; align-self:center; padding:0 6px; opacity:.9;}
+
+  /* live comet */
+  .orbit{position:absolute; inset:-7px; border-radius:50%; animation:spin 4.4s linear infinite; pointer-events:none;}
+  .orbit i{position:absolute; left:50%; top:0; width:7px; height:7px; margin:-3.5px 0 0 -3.5px; border-radius:50%; background:#a5f3fc; box-shadow:0 0 10px 2px rgba(34,211,238,.8);}
+  @keyframes spin{to{transform:rotate(360deg);}}
+
+  /* new-project button — anchored to a screen corner (default top-left; 📌 moves it to any corner) */
+  #plusWrap{position:absolute; z-index:22; pointer-events:none; width:74px; height:74px; transition:top .16s ease;}
+  #plusWrap.at-tl{top:20px; left:18px;}
+  #plusWrap.at-tr{top:20px; right:18px;}
+  #plusWrap.at-bl{bottom:20px; left:18px;}
+  #plusWrap.at-br{bottom:20px; right:18px;}
+  #canvasWrap.plus-bl #legend{bottom:110px;}
+  #canvasWrap.plus-br #zoomctl{bottom:110px;}
+  #plusWrap .plus{
+    pointer-events:auto; width:74px; height:74px; border-radius:50%; border:2px dashed #52525b;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+    background:rgba(13,13,17,.78); cursor:pointer; position:relative;
+  }
+  #plusWrap .plus:hover{border-color:var(--cyan); color:#a5f3fc; box-shadow:0 0 0 5px rgba(34,211,238,.12);}
+  #plusWrap .plus .big{font-size:17px; color:var(--faint);}
+  .pinBtn{position:absolute; top:-8px; right:-8px; width:22px; height:22px; border-radius:50%; border:1px solid var(--line2); background:#141419; font-size:10px; cursor:pointer; z-index:4; line-height:1; padding:0;}
+  .pinBtn:hover{border-color:var(--cyan);}
+  .cornerPop{display:none; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); gap:4px; background:#0d0d11; border:1px solid var(--line2); border-radius:9px; padding:4px; z-index:5; box-shadow:0 8px 28px rgba(0,0,0,.5);}
+  .cornerPop.open{display:flex;}
+  .cornerPop button{border:1px solid var(--line); border-radius:6px; padding:4px 8px; font-size:10px; color:var(--dim); cursor:pointer;}
+  .cornerPop button:hover{color:var(--txt); border-color:var(--line2);}
+  .cornerPop button.on{border-color:var(--cyan); color:#a5f3fc; background:rgba(34,211,238,.08);}
+
+  /* expand card panel */
+  .panel{position:absolute; border:1px solid var(--line); background:rgba(13,13,18,.92); border-radius:12px; padding:12px; backdrop-filter:blur(3px);}
+  .panelHead{display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;}
+  .panelHead .ttl{font-size:13px; font-weight:650;}
+  .panelHead .sub{font-size:10.5px; color:var(--faint);}
+  .goalLine{font-size:11px; color:var(--dim); margin-bottom:10px; border-left:3px solid var(--line2); padding-left:8px;}
+  .grid{display:grid; grid-template-columns:repeat(2, 268px); gap:10px;}
+  .revCard{
+    border:1px solid var(--line); background:#121218; border-radius:9px; padding:9px 10px;
+    display:flex; flex-direction:column; gap:5px; cursor:grab; user-select:none;
+  }
+  .revCard:active{cursor:grabbing;}
+  .revCard.shared{border-color:rgba(167,139,250,.55);}
+  .revCard.fromMutual{border:1.5px dashed rgba(167,139,250,.85); background:linear-gradient(180deg, rgba(167,139,250,.08), rgba(167,139,250,.02));}
+  .revCard .r1{display:flex; justify-content:space-between; gap:6px; font-size:9.5px; font-weight:650; letter-spacing:.05em; text-transform:uppercase;}
+  .revCard .r2{font-size:12.5px; line-height:1.35;}
+  .revCard .outcome{font-size:10px; color:#9ca3af; font-style:italic; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+  .revCard .r3{font-size:10px; color:var(--faint); display:flex; gap:8px; flex-wrap:wrap;}
+  .revCard .r4{font-size:10px; color:var(--dim); border-top:1px solid var(--line); padding-top:5px;}
+  .flagWarn{color:var(--amber); font-size:9.5px;}
+  .homeTag{font-size:9px; color:#c4b5fd; border:1px solid rgba(167,139,250,.45); border-radius:4px; padding:0 4px; background:rgba(167,139,250,.1);}
+  .wait{font-size:8.5px; color:#fcd34d; border:1px solid rgba(251,191,36,.5); border-radius:4px; padding:0 4px; background:rgba(251,191,36,.08); margin-left:4px; letter-spacing:.04em;}
+  .cardMini .trayOutcome{margin-top:4px; font-size:10px; color:#9ca3af; font-style:italic; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+
+  /* zoom controls */
+  #zoomctl{
+    position:absolute; right:14px; bottom:14px; display:flex; gap:5px; align-items:center;
+    background:rgba(13,13,18,.9); border:1px solid var(--line); border-radius:9px; padding:5px 7px; z-index:20;
+  }
+  #zoomctl button{border:1px solid var(--line); border-radius:6px; padding:2.5px 9px; font-size:11.5px; color:var(--dim);}
+  #zoomctl button:hover{color:var(--txt); border-color:var(--line2);}
+  #zoomctl .zval{font-size:10.5px; color:var(--faint); font-family:ui-monospace,monospace; min-width:38px; text-align:center;}
+  #legend{
+    position:absolute; left:14px; bottom:14px; font-size:10px; color:var(--faint);
+    background:rgba(13,13,18,.85); border:1px solid var(--line); border-radius:8px; padding:7px 10px; z-index:20; line-height:1.7;
+  }
+  #legend b{color:var(--dim); font-weight:600;}
+
+  /* report drawer */
+  #report{
+    position:fixed; top:0; right:0; bottom:0; width:400px; background:#0e0e12;
+    border-left:1px solid var(--line); z-index:60; display:none; flex-direction:column;
+  }
+  #report.open{display:flex;}
+  .rpHead{display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border-bottom:1px solid var(--line);}
+  .rpBody{flex:1; overflow-y:auto; padding:14px;}
+  .rpSec{margin-bottom:16px;}
+  .rpSec .lbl{font-size:9.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin-bottom:7px;}
+  .rpRow{display:flex; gap:6px; flex-wrap:wrap;}
+  .rpRange{display:flex; gap:8px; align-items:flex-end; margin-top:8px;}
+  .rpRange label{font-size:9.5px; color:var(--faint); display:block; margin-bottom:3px;}
+  .rpRange input{border:1px solid var(--line); background:#111114; border-radius:7px; padding:5px 8px; font-size:11.5px; outline:none; color-scheme:dark;}
+  .rpBtn{border:1px solid var(--line2); border-radius:8px; padding:7px 14px; font-size:12px; font-weight:600;}
+  .rpBtn.primary{background:#e4e4e7; color:#0a0a0a;}
+  .rpBtn.primary:hover{background:#fff;}
+  .accHead{font-size:10.5px; color:var(--faint); border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:#111114; margin-bottom:10px; line-height:1.7;}
+  .accHead b{color:var(--dim); font-weight:600;}
+  .mdBlock{border:1px solid var(--line); border-radius:9px; padding:12px; font-size:12px; line-height:1.6; background:#101014; white-space:pre-wrap; color:#d4d4d8; max-height:340px; overflow-y:auto;}
+  .mdBlock h3{font-size:12.5px; margin:8px 0 4px; color:var(--txt);}
+  .mdBlock .h1{font-size:14px; font-weight:700; color:var(--txt);}
+  .expRow{display:flex; gap:6px; margin-top:9px;}
+  .archItem{border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:7px; display:flex; align-items:center; gap:8px; font-size:11px; background:#111114;}
+  .archItem .info{flex:1; min-width:0;}
+  .archItem .info .t2{color:var(--faint); font-size:10px;}
+  .archItem button{border:1px solid var(--line2); border-radius:5px; padding:1.5px 7px; font-size:10px; color:var(--dim);}
+  .archItem button:hover{color:var(--txt); border-color:var(--cyan);}
+  .appendNote{font-size:9.5px; color:var(--faint); font-style:italic; margin-top:2px;}
+
+  /* modal */
+  #modalRoot{position:fixed; inset:0; z-index:70; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.62);}
+  #modalRoot.open{display:flex;}
+  .modal{width:min(480px, 92vw); background:#0e0e12; border:1px solid var(--line2); border-radius:12px; padding:18px; box-shadow:0 24px 80px rgba(0,0,0,.6); max-height:88vh; overflow-y:auto;}
+  .modal h3{font-size:14.5px; margin-bottom:8px;}
+  .modal p{font-size:12.5px; color:var(--dim); line-height:1.55; margin-bottom:12px;}
+  .modal .kv{border:1px solid var(--line); border-radius:8px; padding:9px 11px; font-size:11.5px; color:var(--dim); margin-bottom:13px; line-height:1.8; background:#111114;}
+  .modal .kv b{color:var(--txt); font-weight:600;}
+  .modal .acts{display:flex; justify-content:flex-end; gap:8px; margin-top:4px;}
+  .mbtn{border:1px solid var(--line2); border-radius:8px; padding:7px 13px; font-size:12px; color:var(--dim);}
+  .mbtn:hover{color:var(--txt); border-color:var(--zinc);}
+  .mbtn.go{background:#e4e4e7; color:#0a0a0a; font-weight:600;}
+  .mbtn.go.amber{background:var(--amber); border-color:var(--amber);}
+  .mbtn.go.green{background:var(--green); border-color:var(--green);}
+  .mbtn.go.red{background:var(--red); border-color:var(--red);}
+  .userList{border:1px solid rgba(248,113,113,.4); border-radius:8px; padding:9px 11px; font-size:11.5px; background:rgba(248,113,113,.06); margin-bottom:12px; line-height:1.9;}
+  .userList .u{color:#fecaca;}
+  .userList.amber{border-color:rgba(251,191,36,.45); background:rgba(251,191,36,.07);}
+  .userList.amber b{color:#fde68a;}
+  .userList.amber .u{color:#fde68a;}
+  .fld{margin-bottom:11px;}
+  .fld input,.fld textarea{width:100%; border:1px solid var(--line); background:#111114; border-radius:7px; padding:7px 9px; font-size:12px; outline:none;}
+  .fld input:focus,.fld textarea:focus{border-color:var(--line2);}
+
+  /* toasts — docked ABOVE the bottom-right controls so they never cover them; cascade upward as more appear */
+  #toasts{position:fixed; right:16px; bottom:64px; z-index:80; display:flex; flex-direction:column; gap:8px; align-items:flex-end;}
+  .toast{
+    background:#141419; border:1px solid var(--line2); border-radius:9px; padding:9px 12px;
+    font-size:12px; display:flex; gap:10px; align-items:center; max-width:440px;
+    box-shadow:0 10px 34px rgba(0,0,0,.5); animation:tin .18s ease;
+  }
+  .toast > span:first-child{min-width:0;}
+  .toast .x{border:1px solid var(--line2); border-radius:6px; padding:1px 7px; font-size:11px; color:var(--faint); flex:none; line-height:1.3;}
+  .toast .x:hover{color:var(--txt); border-color:var(--red);}
+  @keyframes tin{from{transform:translateY(8px); opacity:0;}}
+  .toast .undo{border:1px solid var(--amber); color:#fde68a; border-radius:6px; padding:2px 9px; font-size:11px; font-weight:650;}
+  .toast .undo:hover{background:rgba(251,191,36,.12);}
+  .toast .go{border:1px solid var(--line2); color:var(--dim); border-radius:6px; padding:2px 9px; font-size:11px;}
+  .toast .go:hover{color:var(--txt);}
+
+  /* decisions */
+  #decide{position:fixed; inset:0; z-index:65; background:#0b0b0f; display:none; overflow-y:auto; padding:26px;}
+  #decide.open{display:block;}
+  .dWrap{max-width:860px; margin:0 auto;}
+  .dHead{display:flex; align-items:center; gap:12px; margin-bottom:18px; flex-wrap:wrap;}
+  .dHead h2{font-size:17px;}
+  .qRow{border:1px solid var(--line); border-radius:10px; padding:13px 15px; margin-bottom:10px; background:#0e0e12;}
+  .qRow .qT{font-size:13px; font-weight:600; margin-bottom:5px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;}
+  .qRow .qT .qid{color:var(--cyan); font-family:ui-monospace,monospace; font-size:11.5px;}
+  .qRow .qRec{font-size:11.5px; color:var(--dim); margin-bottom:8px;}
+  .qRow select{border:1px solid var(--line2); background:#111114; border-radius:7px; padding:5px 9px; font-size:12px; outline:none; max-width:100%;}
+  .lockBadge{font-size:9px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:#86efac; border:1px solid rgba(134,239,172,.5); border-radius:4px; padding:1px 6px; background:rgba(134,239,172,.08);}
+  .dFoot{display:flex; gap:10px; margin-top:16px; flex-wrap:wrap;}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Swarm v2 <span class="tag" style="color:var(--cyan); border:1px solid rgba(34,211,238,.4); border-radius:4px; padding:1px 5px; margin-left:6px;">concept · for approval</span></h1>
+    <div class="sub">click-to-open · share-or-move · delivered/archived boards · zoom — fake data, real flows</div>
+  </div>
+
+  <span class="tag" style="color:var(--faint);">board</span>
+  <div class="seg" id="boardSeg">
+    <button data-b="active" class="on">Active swarms<span class="n" id="nActive"></span></button>
+    <button data-b="delivered">Delivered swarms<span class="n" id="nDel"></span></button>
+    <button data-b="archived">Archived swarms<span class="n" id="nArch"></span></button>
+  </div>
+
+  <span class="tag" style="color:var(--faint);">filter</span>
+  <div class="chips" id="kindChips">
+    <button class="chip on" data-k="all">All</button>
+    <button class="chip" data-k="project">Projects</button>
+    <button class="chip" data-k="mutual">Mutuals ⇌</button>
+  </div>
+  <div class="chips" id="liveChips">
+    <button class="chip on" data-l="all">Any state</button>
+    <button class="chip" data-l="live">Live ●</button>
+    <button class="chip" data-l="idle">Idle</button>
+  </div>
+  <input id="search" placeholder="search circles — view follows results…">
+
+  <span class="ml-auto"></span>
+  <button class="hbtn" id="btnDecide">✎ decisions</button>
+  <button class="hbtn" id="btnReset">reset demo</button>
+</header>
+
+<main>
+  <aside id="tray">
+    <div class="trayHead">
+      <div class="trayText">
+        <div class="tag" style="color:var(--faint);">Unsorted · <span id="trayN">0</span></div>
+        <div class="traySub">drag onto a circle to file · onto ⇌ to bucket</div>
+      </div>
+      <div class="traySide">
+        <button class="trayBtn" id="trayToggle" title="collapse tray">→</button>
+        <div class="trayCount" id="trayCount" title="unsorted jobs">0</div>
+      </div>
+    </div>
+    <div class="trayBody" id="trayBody"></div>
+  </aside>
+
+  <section id="canvasWrap">
+    <div id="hintbar"></div>
+    <div id="canvas">
+      <div id="world">
+        <svg id="wires" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div id="circles"></div>
+        <div id="cardsLayer"></div>
+      </div>
+      <div id="legend">
+        <b>○</b> project &nbsp; <b style="color:var(--violet);">▢ ⇌</b> mutual-swarm (job bucket · shared) &nbsp; <b>＋</b> new project (📌 = move to a corner)<br>
+        click bubble = open · wheel = zoom · drag empty = pan · search finds + frames results
+      </div>
+      <div id="zoomctl">
+        <button id="zOut" title="zoom out">−</button>
+        <span class="zval" id="zVal">100%</span>
+        <button id="zIn" title="zoom in">＋</button>
+        <button id="zFit" title="fit all visible circles">fit</button>
+        <button id="z100" title="100%">1:1</button>
+        <button id="zArrange" title="auto-arrange (phyllotaxis settle)">auto-arrange</button>
+      </div>
+    </div>
+    <div id="plusWrap" class="at-tl">
+      <div class="plus" id="plusBtn" title="new project — click, or drop a card here">
+        <span class="big">＋</span>
+        <span style="font-size:8.5px;">new project</span>
+        <button class="pinBtn" id="plusPin" title="pin to a different corner">📌</button>
+        <div class="cornerPop" id="plusCorners">
+          <button data-c="tl" title="top-left corner">TL</button>
+          <button data-c="tr" title="top-right corner">TR</button>
+          <button data-c="bl" title="bottom-left corner">BL</button>
+          <button data-c="br" title="bottom-right corner">BR</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<svg id="feed" xmlns="http://www.w3.org/2000/svg"></svg>
+
+<!-- report drawer -->
+<aside id="report">
+  <div class="rpHead">
+    <div>
+      <div style="font-size:13.5px; font-weight:650;">Create project report</div>
+      <div style="font-size:10.5px; color:var(--faint); margin-top:2px;" id="rpFor"></div>
+    </div>
+    <button class="trayBtn" id="rpClose">✕ close</button>
+  </div>
+  <div class="rpBody">
+    <div class="rpSec">
+      <div class="lbl">level</div>
+      <div class="rpRow" id="rpLevels"></div>
+    </div>
+    <div class="rpSec">
+      <div class="lbl">date range — presets <span style="color:#52525b;">or custom (new in v2)</span></div>
+      <div class="rpRow" id="rpRanges"></div>
+      <div class="rpRange" id="rpCustom" style="display:none;">
+        <div style="flex:1;"><label>from</label><input type="datetime-local" id="rpFrom"></div>
+        <div style="flex:1;"><label>to (≤ now)</label><input type="datetime-local" id="rpTo"></div>
+      </div>
+    </div>
+    <div class="rpSec">
+      <button class="rpBtn primary" id="rpGen">generate report</button>
+      <span style="font-size:10px; color:var(--faint); margin-left:8px; align-self:center;">archives (append-only) · exportable</span>
+    </div>
+    <div id="rpOut"></div>
+    <div class="rpSec" style="margin-top:18px;">
+      <div class="lbl">past reports (N) <span style="color:#52525b;">— append-only</span></div>
+      <div id="rpArchive"></div>
+      <div class="appendNote">nothing can be deleted — every report stays explainable.</div>
+    </div>
+  </div>
+</aside>
+
+<div id="modalRoot"></div>
+<div id="toasts"></div>
+
+<!-- decisions -->
+<section id="decide">
+  <div class="dWrap">
+    <div class="dHead">
+      <h2>Swarm v2 — your decisions</h2>
+      <span class="sub" style="font-size:11.5px; color:var(--faint);">locked items are fixed by your feedback · the mock implements the <b style="color:var(--dim);">recommended</b> option for the rest — override any, then copy back to me.</span>
+      <button class="hbtn ml-auto" id="decideClose">← back to board</button>
+    </div>
+    <div id="qRows"></div>
+    <div class="dFoot">
+      <button class="rpBtn primary" id="copyDecisions">⧉ copy decisions (paste back to me)</button>
+      <button class="hbtn" id="decideResetAll">reset open ones to recommended</button>
+    </div>
+  </div>
+</section>
+
+<script>
+"use strict";
+/* ════════════════ fake data ════════════════ */
+const WORLD = {w:1980, h:1150};
+const TYPE_ICON = {code:"</>", writing:"✎", research:"⌕", data:"▤"};
+const TYPE_COLOR = {code:"#67e8f9", writing:"#f0abfc", research:"#fcd34d", data:"#86efac"};
+
+function seedJobs(){ return [
+  // bucket jobs — home = the mutual "mut", shared (links) out to project bubbles
+  {id:"j1", title:"Scrape Costco.com — hotdog price", type:"research", status:"completed", created:"3d ago", updated:"2h ago", agent:"atlas", model:"qwen3:32b (ollama)", cost:0.04, tokIn:48200, tokOut:1910, events:14, repo:"dokkaebi @ bionic/scrape", outcome:"Price $1.99 found (item #15234014), screenshot archived", home:"mut", links:["hotdog"]},
+  {id:"j4", title:"Market scan: hotdog pricing 2026", type:"research", status:"handoff", created:"5d ago", updated:"1d ago", agent:"hermes", model:"gpt-4.1 (openai)", cost:0.23, tokIn:214600, tokOut:8420, events:47, repo:"—", outcome:"12 retailers scanned — 3 within 10% of Costco, needs human decision", home:"mut", links:["hotdog"]},
+  // filed in projects
+  {id:"j2", title:"Validate price against 2nd source", type:"data", status:"active", created:"1d ago", updated:"28m ago", agent:"atlas", model:"qwen3:32b (ollama)", cost:0.11, tokIn:132800, tokOut:4120, events:31, repo:"—", outcome:"Walmart lists $2.48 — 25% variance, flagged for review", home:"hotdog", links:[]},
+  {id:"j3", title:"Fix swarm view: circle drag area", type:"code", status:"active", created:"5h ago", updated:"12m ago", agent:"bionic", model:"lmstudio (local)", cost:0.00, tokIn:64100, tokOut:2380, events:19, repo:"dokkaebi @ main", outcome:"Pointer-capture fix staged, awaiting click test", home:"dev", links:[]},
+  // unsorted (tray)
+  {id:"j5", title:"Write pricing methodology doc", type:"writing", status:"paused", created:"4d ago", updated:"3d ago", agent:"atlas", model:"qwen3:32b (ollama)", cost:0.02, tokIn:22400, tokOut:1560, events:8, repo:"—", outcome:"Outline drafted, section 2 (sources) pending", home:null, links:[]},
+  {id:"j6", title:"Prototype xlsx export script", type:"code", status:"active", created:"6h ago", updated:"1h ago", agent:"bionic", model:"lmstudio (local)", cost:0.00, tokIn:41900, tokOut:1720, events:12, repo:"dokkaebi @ bionic/xlsx", outcome:"Sheet 1 renders; currency formatting WIP", home:null, links:[]},
+];}
+function seedCircles(){ return [
+  {id:"hotdog", name:"Hotdog Price Watch", kind:"project", x:680, y:420, r:134, live:true, goal:"Deliver an .xlsx with the Costco hotdog price, validated twice", allow:["data","research"]},
+  {id:"dev", name:"Dokkaebi DEV", kind:"project", x:1120, y:320, r:112, live:true, goal:null, allow:null},
+  {id:"swarm", name:"SWARM OVERWHELMING", kind:"project", x:1520, y:560, r:120, live:false, goal:null, allow:null},
+  {id:"mut", name:"shared: market research", kind:"mutual", x:940, y:800, r:114, live:false, goal:null, allow:null},
+];}
+
+const S = {
+  board:"active", zoom:1, pan:{x:0,y:0},
+  kind:"all", live:"all", q:"",
+  sel:null, expanded:null, mergeSrc:null, dragOver:null, dragJob:null, dragFrom:null, dragView:null, dragDropped:false,
+  viewBackup:null, // {z,px,py} — the exact view to restore when the open bubble closes
+  warnPairs:null, // [mutId, projId] pairs to light up behind a warning modal
+  archived:{},    // id -> {by, at, mergedInto}
+  delivered:{},   // id -> {by, at}   (projects only; human-only)
+  undelivered:{}, // id -> {by, at, reason} — required reason for accountability
+  reportFor:null, rpLevel:"short", rpRange:"1w",
+  report:null,
+  archive:[],
+  snapshot:null,
+};
+let JOBS = seedJobs(), CIRCLES = seedCircles();
+function seedArchive(){ return [
+  {name:"Hotdog Price Watch", level:"short", range:"1w", model:"template", when:"2026-11-24 18:41", by:"bionic", jobs:3, md:sampleMd("short","1w")},
+  {name:"Hotdog Price Watch", level:"ludicrous", range:"1q", model:"structured", when:"2026-11-24 16:02", by:"bionic", jobs:3, md:sampleMd("ludicrous","1q")},
+  {name:"Hotdog Price Watch", level:"medium", range:"1d", model:"template", when:"2026-11-23 09:15", by:"bionic", jobs:2, md:sampleMd("medium","1d")},
+];}
+S.archive = seedArchive();
+function sampleMd(lvl, range){ return sampleReport("Hotdog Price Watch", lvl, range, jobsOf(circleById("hotdog"))); }
+
+/* ════════════════ helpers ════════════════ */
+const $ = (s, el=document) => el.querySelector(s);
+const $$ = (s, el=document) => [...el.querySelectorAll(s)];
+const clamp = (v,a,b) => Math.min(Math.max(v,a),b);
+function el(tag, cls, html){ const n=document.createElement(tag); if(cls) n.className=cls; if(html!=null) n.innerHTML=html; return n; }
+function jobById(id){ return JOBS.find(j=>j.id===id); }
+function circleById(id){ return CIRCLES.find(c=>c.id===id); }
+// v2 job model: home = where the job lives (project, mutual bucket, or null/tray)
+//             links = project bubbles that USE the job (only meaningful while home is a mutual bucket)
+function jobsOf(c){
+  if(c.kind==="project"){
+    return JOBS.filter(j => j.home===c.id || ((j.links||[]).includes(c.id) && j.home && circleById(j.home) && circleById(j.home).kind==="mutual"));
+  }
+  return JOBS.filter(j => j.home===c.id); // bucket members
+}
+function sharedJobsWith(mutId, projId){
+  return JOBS.filter(j => j.home===mutId && (j.links||[]).includes(projId));
+}
+function boardOf(c){ return S.archived[c.id] ? "archived" : (S.delivered[c.id] ? "delivered" : "active"); }
+function activeCircles(){ return CIRCLES.filter(c => boardOf(c)===S.board); }
+function nowLabel(){ const d=new Date(); return d.toISOString().slice(0,16).replace("T"," "); }
+function fmtTok(n){ if(n==null) return "—"; if(n>=1000) return (n/1000).toFixed(n>=10000?0:1)+"k"; return String(n); }
+
+/* ════════════════ toasts + modal ════════════════ */
+function toast(msg, opts={}){
+  const t = el("div","toast");
+  t.appendChild(el("span",null,msg));
+  if(opts.go){ const b=el("button","go",opts.goLabel||"go"); b.onclick=()=>{opts.go(); dismiss();}; t.appendChild(b); }
+  if(opts.undo){ const b=el("button","undo","UNDO"); b.onclick=()=>{opts.undo(); dismiss();}; t.appendChild(b); }
+  const x = el("button","x","✕"); x.title = "dismiss";
+  let timer;
+  const dismiss = ()=>{ clearTimeout(timer); t.remove(); };
+  timer = setTimeout(dismiss, opts.ttl || 5200);
+  x.onclick = dismiss;
+  t.appendChild(x);
+  $("#toasts").appendChild(t);
+}
+function modal({title, body, kv, extra, actions=[]}){
+  const root = $("#modalRoot"); root.innerHTML = "";
+  const m = el("div","modal");
+  m.appendChild(el("h3",null,title));
+  if(body) m.appendChild(el("p",null,body));
+  if(kv){ const k=el("div","kv"); for(const [k2,v2] of kv) k.appendChild(el("div",null,`<b>${k2}</b> — ${v2}`)); m.appendChild(k); }
+  if(extra) m.appendChild(extra);
+  if(actions && actions.length){
+    const a = el("div","acts");
+    for(const [label, cls, fn] of actions) { const b=el("button", cls, label); if(fn) b.onclick=fn; a.appendChild(b); }
+    m.appendChild(a);
+  }
+  root.appendChild(m); root.classList.add("open");
+  return m;
+}
+function closeModal(){ $("#modalRoot").classList.remove("open"); $("#modalRoot").innerHTML=""; }
+
+/* ════════════════ view: zoom / pan / fit ════════════════ */
+const canvas = $("#canvas"), world = $("#world");
+function applyView(){
+  world.style.transform = `translate(${S.pan.x}px, ${S.pan.y}px) scale(${S.zoom})`;
+  $("#zVal").textContent = Math.round(S.zoom*100) + "%";
+  renderFeed(); // screen-space feed line follows pan/zoom
+}
+/* content-bounds clamp: the board's content can never be pushed out of view or scrolled past into dead space.
+   content < canvas → sits fully inside · content > canvas → covers the canvas (Figma-style) */
+function contentBounds(){
+  let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+  for(const c of activeCircles()){
+    minX=Math.min(minX,c.x-c.r); minY=Math.min(minY,c.y-c.r);
+    maxX=Math.max(maxX,c.x+c.r); maxY=Math.max(maxY,c.y+c.r);
+  }
+  if(S.expanded){
+    const hub=circleById(S.expanded);
+    if(hub){ const L=cardLayout(hub);
+      minX=Math.min(minX,L.px); minY=Math.min(minY,L.py);
+      maxX=Math.max(maxX,L.px+L.panelW); maxY=Math.max(maxY,L.py+L.panelH); }
+  }
+  return minX===1e9 ? null : {minX,minY,maxX,maxY};
+}
+function clampPan(){
+  const b=contentBounds(); if(!b) return;
+  const r=canvas.getBoundingClientRect(), z=S.zoom;
+  const L=-b.minX*z, R=r.width-b.maxX*z, T=-b.minY*z, B=r.height-b.maxY*z;
+  S.pan.x=clamp(S.pan.x,Math.min(L,R),Math.max(L,R));
+  S.pan.y=clamp(S.pan.y,Math.min(T,B),Math.max(T,B));
+}
+function setZoom(nz, cx, cy){
+  nz = clamp(nz, 0.25, 3);
+  const r = canvas.getBoundingClientRect();
+  if(cx==null){ cx = r.width/2; cy = r.height/2; }
+  const k = nz / S.zoom;
+  S.pan.x = cx - (cx - S.pan.x)*k;
+  S.pan.y = cy - (cy - S.pan.y)*k;
+  S.zoom = nz; clampPan(); applyView();
+}
+function fitToCircles(cs){
+  if(!cs.length) return;
+  let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+  for(const c of cs){ minX=Math.min(minX,c.x-c.r); minY=Math.min(minY,c.y-c.r); maxX=Math.max(maxX,c.x+c.r); maxY=Math.max(maxY,c.y+c.r); }
+  const r = canvas.getBoundingClientRect();
+  const z = clamp(Math.min((r.width-160)/(maxX-minX), (r.height-160)/(maxY-minY)), 0.25, 2);
+  S.zoom = z;
+  S.pan.x = r.width/2 - (minX+maxX)/2 * z;
+  S.pan.y = r.height/2 - (minY+maxY)/2 * z;
+  applyView();
+}
+const fitView = () => fitToCircles(activeCircles());
+/* on open (2026-11-27, supersedes the old union-centering contract): the card opens
+   NEXT TO the clicked circle — side = the bubble's free SCREEN side (not the world half),
+   the bubble stays anchored near where it was clicked, panel 48px off its edge;
+   if hub+panel can't fit on the preferred side → the other side; last resort = legacy
+   union-centering so everything stays visible. */
+function fitOpen(hub){
+  if(!hub) return;
+  const r = canvas.getBoundingClientRect();
+  const sx = S.pan.x + hub.x*S.zoom, sy = S.pan.y + hub.y*S.zoom;
+  const preferred = sx < r.width/2 ? "right" : "left";
+  const other = preferred === "right" ? "left" : "right";
+  const frameFor = (side) => {
+    const L = cardLayout(hub, side);
+    const z = clamp(Math.min(
+      (r.width-80)/(Math.max(hub.x+hub.r, L.px+L.panelW) - Math.min(hub.x-hub.r, L.px)),
+      (r.height-80)/(Math.max(hub.y+hub.r, L.py+L.panelH) - Math.min(hub.y-hub.r, L.py))), 0.25, 1.5);
+    const pan = { x: sx - hub.x*z, y: sy - hub.y*z };
+    const fits = pan.x + Math.min(hub.x-hub.r, L.px)*z >= -1 &&
+                 pan.x + Math.max(hub.x+hub.r, L.px+L.panelW)*z <= r.width+1 &&
+                 pan.y + Math.min(hub.y-hub.r, L.py)*z >= -1 &&
+                 pan.y + Math.max(hub.y+hub.r, L.py+L.panelH)*z <= r.height+1;
+    return { L, z, pan, fits };
+  };
+  const a = frameFor(preferred), b = frameFor(other);
+  const pick = a.fits ? a : (b.fits ? b : null);
+  if (pick) { S.zoom = pick.z; S.pan.x = pick.pan.x; S.pan.y = pick.pan.y; applyView(); return; }
+  // last resort — legacy union-centering guarantees visibility
+  const L = a.L, pad = 40;
+  const minX = Math.min(hub.x - hub.r, L.px) - pad;
+  const minY = Math.min(hub.y - hub.r, L.py) - pad;
+  const maxX = Math.max(hub.x + hub.r, L.px + L.panelW) + pad;
+  const maxY = Math.max(hub.y + hub.r, L.py + L.panelH) + pad;
+  const z = clamp(Math.min((r.width-80)/(maxX-minX), (r.height-80)/(maxY-minY)), 0.25, 1.5);
+  S.zoom = z;
+  S.pan.x = r.width/2 - (minX+maxX)/2 * z;
+  S.pan.y = r.height/2 - (minY+maxY)/2 * z;
+  applyView();
+}
+/* drag refocus — while a bubble is open, grabbing any job card frames the hub + its card panel + every other board circle, so the drop targets are all in view */
+function fitDragFrame(){
+  const cs = activeCircles();
+  if(!cs.length) return;
+  let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+  for(const c of cs){
+    minX=Math.min(minX,c.x-c.r); minY=Math.min(minY,c.y-c.r);
+    maxX=Math.max(maxX,c.x+c.r); maxY=Math.max(maxY,c.y+c.r);
+  }
+  const hub = S.expanded ? circleById(S.expanded) : null;
+  if(hub){
+    const L = cardLayout(hub);
+    minX=Math.min(minX,L.px); minY=Math.min(minY,L.py);
+    maxX=Math.max(maxX,L.px+L.panelW); maxY=Math.max(maxY,L.py+L.panelH);
+  }
+  const r = canvas.getBoundingClientRect();
+  const z = clamp(Math.min((r.width-120)/(maxX-minX), (r.height-120)/(maxY-minY)), 0.25, 1.2);
+  S.zoom = z;
+  S.pan.x = r.width/2 - (minX+maxX)/2 * z;
+  S.pan.y = r.height/2 - (minY+maxY)/2 * z;
+  applyView();
+}
+/* enter drag mode: mark the drag (candidate styling) and — while a bubble is open — refocus the board (view is restored if nothing is dropped) */
+function beginJobDrag(){
+  document.body.classList.add("jobDrag");
+  if(S.expanded){
+    S.dragView = { z:S.zoom, px:S.pan.x, py:S.pan.y };
+    fitDragFrame();
+  }
+}
+/* save/restore the board view around "open" so closing returns to the exact prior view (scale + position) */
+function restoreView(){
+  if(!S.viewBackup) return;
+  S.zoom = S.viewBackup.z; S.pan.x = S.viewBackup.px; S.pan.y = S.viewBackup.py;
+  S.viewBackup = null; applyView();
+}
+function openHub(c){
+  if(!c) return;
+  if(!S.viewBackup) S.viewBackup = { z:S.zoom, px:S.pan.x, py:S.pan.y };
+  S.sel = c.id; S.expanded = c.id; S.mergeSrc = null;
+  render(); fitOpen(c);
+}
+// search: if any name-match is out of view, frame ALL matches
+function applySearchFit(){
+  const q = S.q.trim().toLowerCase();
+  if(!q) return;
+  const matches = activeCircles().filter(c=>c.name.toLowerCase().includes(q));
+  if(!matches.length) return;
+  const r = canvas.getBoundingClientRect();
+  const allIn = matches.every(c=>{
+    const sx = S.pan.x + (c.x-c.r)*S.zoom, sy = S.pan.y + (c.y-c.r)*S.zoom;
+    return sx >= 0 && sy >= 0 && sx + c.r*2*S.zoom <= r.width && sy + c.r*2*S.zoom <= r.height;
+  });
+  if(!allIn) fitToCircles(matches);
+}
+canvas.addEventListener("wheel", e => {
+  if(e.target.closest("#zoomctl,#legend")) return;
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  let cx = e.clientX-r.left, cy = e.clientY-r.top;
+  // while a bubble is open: zoom about the hub+panel center so the open content stays framed
+  if(S.expanded){
+    const hub = circleById(S.expanded);
+    if(hub){
+      const L = cardLayout(hub);
+      const ux = (Math.min(hub.x-hub.r,L.px) + Math.max(hub.x+hub.r,L.px+L.panelW))/2;
+      const uy = (Math.min(hub.y-hub.r,L.py) + Math.max(hub.y+hub.r,L.py+L.panelH))/2;
+      cx = S.pan.x + ux*S.zoom; cy = S.pan.y + uy*S.zoom;
+    }
+  }
+  setZoom(S.zoom * (e.deltaY<0 ? 1.12 : 1/1.12), cx, cy);
+},{passive:false});
+let panning=null;
+canvas.addEventListener("pointerdown", e => {
+  if(e.target.closest(".circle,#zoomctl,#legend,.panel,#plusWrap")) return;
+  panning = {px:e.clientX, py:e.clientY, x:S.pan.x, y:S.pan.y, moved:false};
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove", e => {
+  if(!panning) return;
+  const dx = e.clientX - panning.px, dy = e.clientY - panning.py;
+  if(Math.abs(dx)>3 || Math.abs(dy)>3) panning.moved = true;
+  S.pan.x = panning.x + dx;
+  S.pan.y = panning.y + dy;
+  clampPan(); applyView();
+});
+canvas.addEventListener("pointerup", e => {
+  if(panning && !panning.moved && !e.target.closest(".circle")) {
+    // plain click on empty canvas = close (deselect + collapse, restoring the pre-open view)
+    if(S.expanded || S.sel){ S.expanded=null; S.sel=null; render(); restoreView(); }
+  }
+  panning=null;
+});
+canvas.addEventListener("pointercancel", () => panning=null);
+$("#zIn").onclick = () => setZoom(S.zoom*1.2);
+$("#zOut").onclick = () => setZoom(S.zoom/1.2);
+$("#z100").onclick = () => { S.pan={x:0,y:0}; setZoom(1); };
+$("#zFit").onclick = fitView;
+
+/* ════════════════ collision + auto-arrange ════════════════ */
+function resolveCollisions(){
+  const cs = activeCircles().slice().sort((a,b)=>a.name.localeCompare(b.name));
+  for(let iter=0; iter<48; iter++){
+    let moved=false;
+    for(let i=0;i<cs.length;i++) for(let k=i+1;k<cs.length;k++){
+      const a=cs[i], b=cs[k];
+      let dx=b.x-a.x, dy=b.y-a.y; let d=Math.hypot(dx,dy)||0.01;
+      const min=a.r+b.r+26;
+      if(d<min){ const push=(min-d)/2, ux=dx/d, uy=dy/d;
+        a.x-=ux*push; a.y-=uy*push; b.x+=ux*push; b.y+=uy*push; moved=true; }
+    }
+    // unbounded placement: no WORLD clamp — circles may settle anywhere (Figma/Miro model)
+    if(!moved) break;
+  }
+}
+function autoArrange(){
+  const cs = activeCircles().slice().sort((a,b)=>a.name.localeCompare(b.name));
+  const GA = 2.39996;
+  cs.forEach((c,i)=>{
+    const r = 60 + Math.sqrt(i)*165;
+    c.x = WORLD.w/2 + r*Math.cos(i*GA);
+    c.y = WORLD.h/2 + r*Math.sin(i*GA);
+  });
+  resolveCollisions(); fitView();
+  toast("auto-arranged (phyllotaxis settle)");
+}
+$("#zArrange").onclick = autoArrange;
+
+/* ════════════════ render ════════════════ */
+function chipColor(t){ return TYPE_COLOR[t] || "#a1a1aa"; }
+function render(){
+  renderCircles(); renderWires(); renderCards(); renderTray(); renderCounts(); renderHint(); renderArchiveList();
+}
+function renderCounts(){
+  const nAct = CIRCLES.filter(c=>boardOf(c)==="active").length;
+  const nDel = CIRCLES.filter(c=>boardOf(c)==="delivered").length;
+  const nArch = CIRCLES.filter(c=>boardOf(c)==="archived").length;
+  $("#nActive").textContent = nAct; $("#nDel").textContent = nDel; $("#nArch").textContent = nArch;
+  $("#boardSeg").querySelectorAll("button").forEach(b=>b.classList.toggle("on", b.dataset.b===S.board));
+}
+function renderHint(){
+  const h = $("#hintbar");
+  if(S.mergeSrc){
+    const src = circleById(S.mergeSrc);
+    const valid = activeCircles().filter(c=>c.id!==S.mergeSrc && boardOf(c)==="active" && c.kind===src.kind);
+    h.classList.add("show");
+    h.innerHTML = `⇥ <b>${src.name}</b> is in <b>merge mode</b> — drop it onto one of: ${valid.map(v=>`“${v.name}”`).join(" · ")||"— (none: merge is ${src.kind}→${src.kind} only, active board)"}. <button class="trayBtn" id="hCancel">Esc — cancel</button>`;
+    $("#hCancel").onclick = ()=>{ S.mergeSrc=null; render(); };
+  } else if(S.expanded){
+    const hub = circleById(S.expanded);
+    h.classList.add("show");
+    h.innerHTML = `⤢ <b>${hub.name}</b> open — ${jobsOf(hub).length} cards on the board · other circles are drop targets (re-file / share) · click the bubble, Esc, or empty canvas to close <button class="trayBtn" id="hCancel">Esc — close</button>`;
+    $("#hCancel").onclick = collapse;
+  } else h.classList.remove("show");
+  positionPlusUnderHint();
+}
+/* keep a top-corner ＋ below the yellow hint bar so it never covers the text */
+function positionPlusUnderHint(){
+  const wrap = $("#plusWrap"); if(!wrap) return;
+  if(!(wrap.classList.contains("at-tl") || wrap.classList.contains("at-tr"))){ wrap.style.top = ""; return; }
+  const h = $("#hintbar");
+  wrap.style.top = (h.classList.contains("show") ? h.offsetHeight + 12 : 20) + "px";
+}
+function renderTray(){
+  const tray = JOBS.filter(j=>!j.home);
+  $("#trayN").textContent = tray.length;
+  const tc = $("#trayCount"); if(tc) tc.textContent = tray.length;
+  const body = $("#trayBody"); body.innerHTML = "";
+  for(const j of tray){
+    const c = el("div","cardMini");
+    c.draggable = true;
+    c.innerHTML = `
+      <div class="row1"><span style="color:${chipColor(j.type)}">${TYPE_ICON[j.type]} ${j.type}</span>
+        <span class="st-${j.status}"><span class="dot ${j.status}"></span></span></div>
+      <div class="ttl">${j.title}</div>
+      ${j.outcome?`<div class="trayOutcome">“${j.outcome}”</div>`:""}
+      <div class="row2"><span>${j.agent}</span><span>${j.updated}</span></div>
+      <div class="row2" style="margin-top:2px;"><span>${j.events} events</span><span>$${j.cost.toFixed(2)}</span></div>`;
+    c.addEventListener("dragstart", e=>{ e.dataTransfer.setData("text/plain", j.id); e.dataTransfer.effectAllowed="move"; S.dragJob=j.id; S.dragFrom="tray"; beginJobDrag(); });
+    c.addEventListener("dragend", endDragVisuals);
+    body.appendChild(c);
+  }
+  if(!tray.length) body.appendChild(el("div",null,'<span style="font-size:10.5px; color:#52525b;">nothing unsorted — every job is filed or bucketed.</span>'));
+}
+
+function boardActionButtons(c){
+  const b = boardOf(c);
+  if(b==="active"){
+    return `
+      <button class="cbtn" data-a="details" title="goal, work types, members">details</button>
+      <button class="cbtn" data-a="report" title="create report — custom ranges + export">report</button>
+      ${c.kind==="project" ? '<button class="cbtn" data-a="deliver" title="human-only — move to the Delivered board">✓ mark delivered</button>' : ""}
+      ${c.kind!=="mutual" ? '<button class="cbtn" data-a="merge" title="merge into another project">⇥ merge</button>' : '<button class="cbtn" data-a="merge" title="merge into another mutual-swarm">⇥ merge</button>'}
+      <button class="cbtn warn" data-a="archive" title="archive — move to the Archived board">archive</button>`;
+  }
+  if(b==="delivered"){
+    // 🔒 locked state: reports + details; un-deliver is the only state change and requires a reason
+    return `
+      <button class="cbtn" data-a="details">details</button>
+      <button class="cbtn" data-a="report">report</button>
+      <button class="cbtn warn" data-a="undeliver" title="reopen on the Active board — a reason is required">↩ mark undelivered</button>
+      <span class="lockNote">🔒 locked — un-deliver requires a reason</span>`;
+  }
+  // archived
+  return `
+    <button class="cbtn" data-a="details">details</button>
+    <button class="cbtn" data-a="report">report</button>
+    <button class="cbtn" data-a="unarchive" title="restore to the Active board">unarchive</button>
+    <button class="cbtn danger" data-a="delete" title="permanently delete from Dokkaebi — cannot be undone">delete</button>
+    ${S.archived[c.id] && S.archived[c.id].mergedInto ? '<button class="cbtn" data-a="undomerge" title="return the merged jobs to this bubble">undo merge</button>' : ""}`;
+}
+
+function renderCircles(){
+  const layer = $("#circles"); layer.innerHTML = "";
+  for(const c of activeCircles()){
+    const jobs = jobsOf(c);
+    const isHub = S.expanded===c.id;
+    const ghost = S.expanded && !isHub;
+    const sel = S.sel===c.id;
+    const b = boardOf(c);
+    const matchKind = S.kind==="all" || S.kind===c.kind;
+    const matchLive = S.live==="all" || (S.live==="live") === !!c.live;
+    const matchQ = !S.q || c.name.toLowerCase().includes(S.q.toLowerCase());
+    const cls = ["circle", "kind-"+c.kind,
+      sel ? "sel":"", ghost?"ghost":"", (!matchKind||!matchLive||!matchQ)?"filterout":"",
+      b==="archived"?"arch":"", b==="delivered"?"deliv":"",
+      S.mergeSrc===c.id?"mergeSrc":"",
+      S.mergeSrc && b==="active" && c.id!==S.mergeSrc && c.kind===circleById(S.mergeSrc).kind ? "mergeTarget":"",
+      S.dragOver===c.id ? "dropHot":""];
+    const n = c.r*2;
+    const d = el("div", cls.join(" "));
+    d.style.left=(c.x-c.r)+"px"; d.style.top=(c.y-c.r)+"px"; d.style.width=d.style.height=n+"px";
+    d.style.zIndex = isHub?40 : (sel?30:10);
+    d.innerHTML = `
+      <div class="skin"></div><div class="skinIn"></div>
+      ${c.live && b==="active" ? '<div class="orbit"><i></i></div>' : ""}
+      <div class="face">
+        <div class="cName">${c.name}
+          ${c.live && b==="active" ? '<span class="badge b-live">● live</span>':""}
+          ${c.kind==="mutual" ? '<span class="badge b-mut">⇌ mutual</span>':""}
+          ${b==="archived" ? '<span class="badge b-arch">archived</span>':""}
+          ${b==="delivered" ? '<span class="badge b-del">🔒 delivered · locked</span>':""}
+        </div>
+        <div class="cSub">${jobs.length} job${jobs.length===1?"":"s"}${c.allow?` · ${c.allow.join("/")}`:""}</div>
+        ${sel ? `<div class="cBtns">${boardActionButtons(c)}</div>` : ""}
+        ${!isHub && !sel && c.kind==="project" && !S.expanded ? `<div class="chipsIn"${b==="delivered"?' title="read-only — delivered (locked)"':""}>${jobs.slice(0,3).map(j=>{
+          const shared = j.home!==c.id;
+          const fromMutual = !!j.copiedFrom;
+          return `
+          <div class="chipJob${shared?" shared":""}${fromMutual?" fromMutual":""}" draggable="${b!=="delivered"}" data-vid="${j.id}">
+            <span class="typeIcon" style="color:${chipColor(j.type)}">${TYPE_ICON[j.type]}</span>
+            <span class="t">${j.title}</span>
+            ${fromMutual?`<span class="homeTag" style="color:#c4b5fd;">⇌ from ${j.copiedFromName}</span>`:shared?`<span class="homeTag">⇌ ${circleById(j.home).name}</span>`:""}
+            <span class="dot ${j.status}"></span>
+          </div>`;
+        }).join("")}
+          ${jobs.length>3?`<div style="font-size:10px; color:#52525b; text-align:center;">+${jobs.length-3} more… (click bubble to open)</div>`:""}
+        </div>` : ""}
+        ${!isHub && !sel && c.kind==="mutual" && !S.expanded && b!=="delivered" ? `<div class="chipsIn">${jobs.slice(0,2).map(j=>`
+          <div class="chipJob" draggable="true" data-vid="${j.id}">
+            <span class="typeIcon" style="color:${chipColor(j.type)}">${TYPE_ICON[j.type]}</span>
+            <span class="t">${j.title}</span>
+            ${(j.links||[]).length?`<span class="homeTag">⇌ ${j.links.length} link${j.links.length===1?"":"s"}</span>`:'<span class="dot paused"></span>'}
+          </div>`).join("")}
+          ${jobs.length>2?`<div style="font-size:10px; color:#52525b; text-align:center;">+${jobs.length-2} more in bucket…</div>`:""}
+        </div>` : ""}
+        ${b==="archived" ? `<div class="archLine">
+          by ${S.archived[c.id].by} · ${S.archived[c.id].at}
+          ${S.archived[c.id].mergedInto ? `<span>merged into “${circleById(S.archived[c.id].mergedInto).name}”</span> <button class="undo" data-a="undomerge">undo merge</button>` : ""}
+        </div>` : ""}
+        ${b==="delivered" ? `<div class="delivLine">🔒 locked — delivered · un-deliver requires a reason</div>` : ""}
+      </div>`;
+
+    // circle interaction — drag to move · tap (no drag) = select + open · merge mode = drag onto a target
+    // NOTE: preventDefault() on pointerdown suppresses the `click` event in Chromium, so
+    // selection is handled on pointerup (movement threshold separates click from drag).
+    d.addEventListener("pointerdown", e => {
+      if(e.target.closest("button,.chipJob,.cardMini")) return;
+      if(ghost) return; // ghosts are drop-only
+      e.preventDefault();
+      const start = {px:e.clientX, py:e.clientY, x:c.x, y:c.y, moved:false};
+      let done = false;
+      const onMove = ev => {
+        const dx = ev.clientX-start.px, dy = ev.clientY-start.py;
+        if(!start.moved && Math.hypot(dx,dy) < 6) return; // jitter under 6px still counts as a click
+        start.moved = true;
+        // unbounded placement — the circle follows the cursor freely (Figma/Miro model);
+        // the content-bounds view clamp keeps everything in view instead.
+        c.x = start.x + dx/S.zoom;
+        c.y = start.y + dy/S.zoom;
+        renderCircles(); renderWires();
+      };
+      const onUp = ev => {
+        if(done) return; done = true;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        if(S.mergeSrc===c.id){
+          // merge mode: hit-test a valid merge target under the pointer.
+          // (S.mergeSrc stays set until the dialog is confirmed or cancelled — requestMerge reads it)
+          if(!start.moved){ S.mergeSrc=null; render(); toast("merge cancelled — drag the bubble onto a valid target to merge"); return; }
+          const cr = canvas.getBoundingClientRect();
+          const wx = (ev.clientX - cr.left - S.pan.x)/S.zoom;
+          const wy = (ev.clientY - cr.top - S.pan.y)/S.zoom;
+          const target = activeCircles().find(x => x.id!==c.id && boardOf(x)==="active" && x.kind===c.kind && Math.hypot(wx-x.x, wy-x.y) <= x.r);
+          if(target){ requestMerge(c, target); return; }
+          S.mergeSrc=null; resolveCollisions(); render(); toast("merge cancelled — drop the bubble onto a valid target to merge");
+          return;
+        }
+        if(!start.moved){
+          // a click, not a drag → select + open (click the open hub again = close + deselect, restoring the pre-open view)
+          if(boardOf(c)==="delivered"){
+            // 🔒 locked: select only — reports & details are the only actions available
+            S.sel = c.id; S.expanded = null; render();
+            toast(`🔒 “${c.name}” is delivered — locked. Only reports and details are available.`);
+            return;
+          }
+          if(S.expanded===c.id && S.sel===c.id){ S.expanded=null; S.sel=null; render(); restoreView(); return; }
+          openHub(c);
+          return;
+        }
+        // a normal move — but if released ON TOP of another same-kind active bubble, offer a merge
+        // (confirm = merge · cancel = the bubble simply stays where you dropped it)
+        const cr = canvas.getBoundingClientRect();
+        const wx = (ev.clientX - cr.left - S.pan.x)/S.zoom;
+        const wy = (ev.clientY - cr.top - S.pan.y)/S.zoom;
+        const over = activeCircles().find(x => x.id!==c.id && boardOf(x)==="active" && x.kind===c.kind && Math.hypot(wx-x.x, wy-x.y) <= x.r);
+        if(over){ S.mergeSrc = c.id; requestMerge(c, over); return; }
+        resolveCollisions(); render();
+        // auto-frame: if the circle landed outside the current view, fit the content so it's visible ("jump to it")
+        {
+          const cr = canvas.getBoundingClientRect();
+          const sx = c.x*S.zoom + S.pan.x, sy = c.y*S.zoom + S.pan.y;
+          if(sx < 0 || sx > cr.width || sy < 0 || sy > cr.height) fitToCircles(activeCircles());
+        }
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+    // drop target — live highlight: this bubble lights up, the other job cards dim
+    d.addEventListener("dragover", e => {
+      if(!S.dragJob) return;
+      e.preventDefault(); e.dataTransfer.dropEffect="move";
+      if(S.dragOver!==c.id){
+        $$(".circle.dropHot").forEach(x=>x.classList.remove("dropHot"));
+        S.dragOver=c.id;
+        d.classList.add("dropHot");
+        document.body.classList.add("jobDim");
+        renderFeed();
+      }
+    });
+    d.addEventListener("dragleave", e => {
+      if(S.dragOver!==c.id) return;
+      if(e.relatedTarget && d.contains(e.relatedTarget)) return; // just moved onto a child element
+      S.dragOver=null;
+      d.classList.remove("dropHot");
+      document.body.classList.remove("jobDim");
+      renderFeed();
+    });
+    d.addEventListener("drop", e => {
+      e.preventDefault();
+      const vid = e.dataTransfer.getData("text/plain");
+      S.dragDropped = true;
+      onDropJob(vid, c);
+    });
+    // action buttons (rendered only while selected)
+    $$("button", d).forEach(b2 => b2.addEventListener("click", e => {
+      e.stopPropagation();
+      const a = b2.dataset.a;
+      if(a==="details") showDetails(c);
+      if(a==="report") openReport(c.id);
+      if(a==="archive") confirmArchive(c);
+      if(a==="merge") startMerge(c);
+      if(a==="unarchive") doUnarchive(c);
+      if(a==="delete") confirmDelete(c);
+      if(a==="undomerge") doUndoMerge();
+      if(a==="deliver") doDeliver(c);
+      if(a==="undeliver") confirmUndeliver(c);
+      if(a==="restore") doRestore(c);
+    }));
+    // chips (draggable jobs)
+    $$(".chipJob", d).forEach(ch => {
+      if(b==="delivered") return; // read-only preview on the locked board
+      ch.addEventListener("dragstart", e => { e.dataTransfer.setData("text/plain", ch.dataset.vid); e.dataTransfer.effectAllowed="move"; S.dragJob=ch.dataset.vid; S.dragFrom=c.id; beginJobDrag(); });
+      ch.addEventListener("dragend", endDragVisuals);
+    });
+    layer.appendChild(d);
+  }
+}
+
+/* ════════════════ drop routing (bucket / share / move) ════════════════ */
+function onDropJob(jobId, target){
+  const j = jobById(jobId); if(!j) return;
+  const from = S.dragFrom || (j.home || "tray");
+  endDragVisuals();
+  if(boardOf(target)==="delivered"){
+    toast(`🔒 “${target.name}” is delivered — locked (no job changes)`);
+    render(); renderFeed(); return;
+  }
+
+  if(target.kind==="mutual"){
+    // ── dropping onto a mutual-swarm bucket ──
+    if(j.home===target.id){
+      // dropped back into its own bucket: if it came from a project that uses it → un-share
+      if(circleById(from) && circleById(from).kind==="project"){
+        const idx = (j.links||[]).indexOf(from);
+        if(idx>=0){
+          const usedBy = (j.links||[]).length - 1;
+          j.links.splice(idx,1);
+          toast(`un-shared from “${circleById(from).name}” — job stays in the bucket` + (usedBy?` · still linked to ${usedBy} bubble(s)`:""));
+        } else toast("not shared with that bubble — nothing changed");
+        render(); renderFeed(); return;
+      }
+      toast("already in this bucket — nothing changed"); render(); return;
+    }
+    // re-home into the bucket (links to projects survive — it's still shared out)
+    j.home = target.id;
+    toast(`“${j.title.slice(0,34)}” ⇌ bucketed in “${target.name}”` + ((j.links||[]).length?` — still shared with ${(j.links||[]).length} bubble(s)`:""));
+    render(); renderFeed(); return;
+  }
+
+  // ── dropping onto a project bubble ──
+  if(j.home===target.id){ render(); renderFeed(); return; }
+  const homeC = j.home ? circleById(j.home) : null;
+  if(homeC && homeC.kind==="mutual"){
+    promptShareOrMove(j, target); // the core v2 flow
+    renderFeed(); return;
+  }
+  // tray or project → project: plain re-file
+  j.home = target.id;
+  toast(`“${j.title.slice(0,34)}” → filed into “${target.name}”`);
+  render(); renderFeed();
+}
+
+function promptShareOrMove(j, target){
+  const bucket = circleById(j.home);
+  const already = (j.links||[]).includes(target.id);
+  const links = (j.links||[]).map(l=>circleById(l));
+  const linkNames = links.map(c=>"“"+c.name+"”").join(" · ");
+  const actions = [
+    ["cancel", "mbtn", closeModal],
+    ["⚠ move to “"+target.name+"”"+(links.length?` — breaks ${links.length} shared link${links.length===1?"":"s"}`:"") , "mbtn go amber", ()=>{
+      closeModal();
+      if(links.length) promptMoveBreaksLinks(j, target);
+      else { j.home = target.id; j.links = []; render(); toast(`“${j.title.slice(0,34)}” moved to “${target.name}” — left the bucket`); }
+    }],
+  ];
+  if(!already) actions.push(["⇌ share with “"+target.name+"” (stays in bucket · links stay intact)", "mbtn go", ()=>{
+    j.links = (j.links||[]).concat(target.id);
+    closeModal(); render();
+    toast(`⇌ shared — “${j.title.slice(0,30)}” stays in the bucket, linked to “${target.name}”`);
+  }]);
+  // make the consequence of MOVE explicit up front (share is the link-safe option)
+  let warn = null;
+  if(links.length){
+    warn = el("div","userList amber");
+    warn.innerHTML = `⚠ <b>MOVE BREAKS SHARED LINKS</b><br>`+
+      `This job is currently <b>used by</b> ${linkNames}. `+
+      `<b>Move</b> re-homes it to “${target.name}” and removes <b>every</b> one of those links. `+
+      `<b>Share</b> keeps it in the bucket and leaves them intact.`;
+  }
+  modal({
+    title: already
+      ? `“${j.title.slice(0,46)}” is already shared with “${target.name}”`
+      : `share or move “${j.title.slice(0,40)}…”?`,
+    body: already
+      ? "This job is already shared with that bubble (it stays in the bucket). <b>Move</b>ing it out re-homes it to “"+target.name+"” and <b>breaks every shared link</b> to it."
+      : `It lives in the bucket <b>“${bucket.name}”</b>. <b>Share</b> keeps it in the bucket and links it to “${target.name}” (existing links stay intact). <b>Move</b> re-homes it to “${target.name}” — it leaves the bucket${links.length?` and <b>breaks its ${links.length} shared link${links.length===1?"":"s"}</b>`:""}.`,
+    kv: [
+      ["job", j.title],
+      ["home (bucket)", `“${bucket.name}”`],
+      [links.length ? "shared with (links MOVE breaks)" : "shared with", links.length ? linkNames : "— none (moving is link-safe)"],
+    ],
+    extra: warn,
+    actions,
+  });
+}
+
+function promptMoveBreaksLinks(j, target){
+  const users = (j.links||[]).map(l=>circleById(l));
+  S.warnPairs = users.map(u => [j.home, u.id]);
+  renderWires(); // light the lines behind the modal
+  const list = el("div","userList");
+  list.innerHTML = users.map(u=>`<span class="u">● “${u.name}”</span> — using it now (its line is lit on the board)`).join("<br>");
+  modal({
+    title: `moving “${j.title.slice(0,40)}…” will break ${users.length} shared link${users.length===1?"":"s"}`,
+    body: "These bubbles are currently <b>using</b> this job (it's shared out of the bucket). Moving it re-homes it to “"+target.name+"” and removes <b>every</b> link.",
+    kv: [["destination", `“${target.name}”`], ["links to remove", String(users.length)]],
+    extra: list,
+    actions: [
+      ["cancel", "mbtn", ()=>{ S.warnPairs=null; closeModal(); renderWires(); }],
+      ["move anyway — break links", "mbtn go red", ()=>{
+        S.warnPairs=null;
+        j.home = target.id; j.links = [];
+        closeModal(); render(); renderWires();
+        toast(`“${j.title.slice(0,34)}” moved to “${target.name}” — ${users.length} link(s) broken (recorded by bionic)`);
+      }],
+    ]
+  });
+}
+
+/* ════════════════ wires (SVG in world space) ════════════════ */
+function renderWires(){
+  const svg = $("#wires");
+  svg.setAttribute("width", WORLD.w); svg.setAttribute("height", WORLD.h);
+  let out = `<defs>
+    <linearGradient id="stream" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="rgba(34,211,238,.9)"/><stop offset="100%" stop-color="rgba(167,139,250,.9)"/>
+    </linearGradient>
+  </defs>`;
+  const vis = new Set(activeCircles().map(c=>c.id));
+  // mutual share lines: bucket -> each project using a bucket job
+  for(const m of CIRCLES.filter(c=>c.kind==="mutual")){
+    if(!vis.has(m.id)) continue;
+    for(const p of CIRCLES.filter(c=>c.kind==="project")){
+      if(!vis.has(p.id)) continue;
+      const jobs = sharedJobsWith(m.id, p.id);
+      if(!jobs.length) continue;
+      const n = jobs.length;
+      const hot = S.sel===m.id || S.sel===p.id || S.expanded===m.id || S.expanded===p.id;
+      const warned = S.warnPairs && S.warnPairs.some(pair=>pair[0]===m.id && pair[1]===p.id);
+      const dx=p.x-m.x, dy=p.y-m.y, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d;
+      const x1=m.x+ux*(m.r+6), y1=m.y+uy*(m.r+6), x2=p.x-ux*(p.r+6), y2=p.y-uy*(p.r+6);
+      const mx=(x1+x2)/2 - uy*Math.min(40, d*0.12), my=(y1+y2)/2 + ux*Math.min(40, d*0.12);
+      const col = warned ? "rgba(248,113,113,.95)" : (hot?"rgba(196,181,253,.95)":"rgba(167,139,250,.28)");
+      out += `<path d="M ${x1} ${y1} Q ${mx} ${my} ${x2} ${y2}" fill="none"
+        stroke="${col}" stroke-width="${warned?3:(hot?2.4:1.6)}"
+        stroke-dasharray="${warned?"none":(hot?"none":"5 7")}"/>`;
+      out += `<circle cx="${(x1+x2)/2}" cy="${(y1+y2)/2}" r="${warned?10:(hot?9:7)}" fill="rgba(13,13,18,.9)" stroke="${warned?"rgba(248,113,113,.9)":"rgba(167,139,250,.6)"}"/>
+        <text x="${(x1+x2)/2}" y="${(y1+y2)/2+3.5}" text-anchor="middle" font-size="9.5" fill="${warned?"#fecaca":(hot?"#ddd6fe":"#9a8fd0")}">${n} shared</text>`;
+    }
+  }
+  // streaming edge between live pairs (flavor)
+  const live = activeCircles().filter(c=>c.live);
+  for(let i=0;i<live.length;i++) for(let k=i+1;k<live.length;k++){
+    const a=live[i], b=live[k];
+    const dx=b.x-a.x, dy=b.y-a.y, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d;
+    const x1=a.x+ux*(a.r+10), y1=a.y+uy*(a.r+10), x2=b.x-ux*(b.r+10), y2=b.y-uy*(b.r+10);
+    out += `<path d="M ${x1} ${y1} L ${x2} ${y2}" stroke="rgba(34,211,238,.2)" stroke-width="1.5"/>
+      <path d="M ${x1} ${y1} L ${x2} ${y2}" stroke="url(#stream)" stroke-width="1.5" stroke-dasharray="7 15" opacity=".8"/>`;
+  }
+  // expand connectors (hub -> each card)
+  if(S.expanded){
+    const hub = circleById(S.expanded);
+    const layout = cardLayout(hub);
+    for(const cj of layout.cards){
+      const dx=cj.x-hub.x, dy=cj.y-hub.y, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d;
+      const x1=hub.x+ux*(hub.r+4), y1=hub.y+uy*(hub.r+4);
+      const x2=cj.x-ux*(140), y2=cj.y-uy*(30);
+      out += `<path d="M ${x1} ${y1} L ${x2} ${y2}" stroke="rgba(34,211,238,.4)" stroke-width="1.6"/>
+        <circle cx="${x1}" cy="${y1}" r="3" fill="#67e8f9"/>`;
+    }
+  }
+  svg.innerHTML = out;
+}
+function cardLayout(hub, side){
+  const jobs = jobsOf(hub);
+  const colW = 268, rowH = 158, gap = 12;
+  const cols = 2;
+  const rows = Math.ceil(jobs.length/cols) || 1;
+  const panelW = cols*colW + (cols-1)*gap + 26;
+  const panelH = rows*rowH + (rows-1)*gap + 96;
+  /* side: "right"|"left" (chosen by fitOpen from the free screen side) or auto = world half.
+     2026-11-27: gap 130 → 48 — the card sits NEXT TO the bubble. */
+  const toRight = side ? side === "right" : hub.x < WORLD.w/2;
+  const px = toRight ? hub.x + hub.r + 48 : hub.x - hub.r - 48 - panelW;
+  const py = clamp(hub.y - panelH/2, 40, WORLD.h - panelH - 40);
+  const cards = jobs.map((j,i)=>({ j, x: px + 13 + (i%cols)*(colW+gap) + colW/2, y: py + 78 + Math.floor(i/cols)*(rowH+gap) + rowH/2 }));
+  return {px, py, panelW, panelH, cards};
+}
+function renderCards(){
+  const layer = $("#cardsLayer"); layer.innerHTML = "";
+  if(!S.expanded) return;
+  const hub = circleById(S.expanded); if(!hub) return;
+  const L = cardLayout(hub);
+  const panel = el("div","panel");
+  panel.style.left=L.px+"px"; panel.style.top=L.py+"px"; panel.style.width=L.panelW+"px";
+  const jobs = jobsOf(hub);
+  panel.innerHTML = `
+    <div class="panelHead">
+      <span class="ttl">${hub.name}</span>
+      <span class="sub">${jobs.length} job${jobs.length===1?"":"s"} ${hub.kind==="mutual"?"in this bucket (shared out where linked)":"in this project (shared-in jobs marked ⇌)"}</span>
+      <span style="margin-left:auto; display:flex; gap:6px;">
+        <button class="cbtn" id="pReport">report</button>
+        <button class="cbtn" id="pCollapse">⤡ close</button>
+      </span>
+    </div>
+    ${hub.kind==="mutual"
+      ? `<div class="goalLine" style="border-color:var(--violet);">mutual-swarm — job bucket · no goal (bucket by design) · drag a job onto a project bubble to <b>share or move</b></div>`
+      : (hub.goal?`<div class="goalLine">goal · ${hub.goal}</div>`:`<div class="goalLine" style="border-color:var(--amber); color:var(--amber);">no goal — goal is required for new projects (v2)</div>`)}
+    <div class="grid"></div>`;
+  const grid = $(".grid", panel);
+  for(const cj of L.cards){
+    const j = cj.j;
+    const sharedIn = hub.kind==="project" && j.home!==hub.id;
+    const allow = hub.allow;
+    const warn = allow && j.type && !allow.includes(j.type);
+    const card = el("div","revCard"+(sharedIn?" shared":"")+(j.copiedFrom?" fromMutual":""));
+    card.style.position="absolute";
+    card.style.left=(cj.x - 134 - L.px)+"px";
+    card.style.top=(cj.y - 76 - L.py)+"px";
+    card.style.width="268px";
+    card.draggable = true;
+    card.innerHTML = `
+      <div class="r1"><span style="color:${chipColor(j.type)}">${TYPE_ICON[j.type]} ${j.type}${warn?' <span class="flagWarn">⚠ outside filter</span>':""}</span>
+        <span class="st-${j.status}">${j.status}${j.status==="handoff"?' <span class="wait">awaiting human</span>':""}</span></div>
+      <div class="r2">${j.title}</div>
+      ${j.outcome?`<div class="outcome">“${j.outcome}”</div>`:""}
+      <div class="r3"><span>${j.agent} · ${j.model}</span>${j.repo && j.repo!=="—" ? `<span>repo: ${j.repo}</span>`:""}</div>
+      <div class="r3"><span>created ${j.created}</span><span>updated ${j.updated}</span><span>${j.events} events</span>
+        ${(j.links||[]).length?`<span class="homeTag">⇌ shared ×${j.links.length}</span>`:""}</div>
+      <div class="r4">${fmtTok(j.tokIn)}→${fmtTok(j.tokOut)} tok · $${j.cost.toFixed(2)} · job·${j.id} — ${j.copiedFrom ? `⇌ snapshot — copied from mutual-swarm “${j.copiedFromName}” at delivery` : sharedIn ? "shared in · drag to its bucket to un-share" : "drag onto any circle to re-file"}</div>`;
+    card.addEventListener("dragstart", e=>{ e.dataTransfer.setData("text/plain", j.id); e.dataTransfer.effectAllowed="move"; S.dragJob=j.id; S.dragFrom=hub.id; beginJobDrag(); });
+    card.addEventListener("dragend", endDragVisuals);
+    card.addEventListener("click", e=>{ if(e.defaultPrevented) return; showJobPopup(j); });
+    grid.appendChild(card);
+  }
+  layer.appendChild(panel);
+  $("#pCollapse").onclick = collapse;
+  $("#pReport").onclick = ()=>openReport(hub.id);
+}
+function expand(id){ openHub(circleById(id)); }
+function collapse(){ S.expanded = null; render(); restoreView(); }
+
+/* ════════════════ feed line (screen-space — survives zoom/pan) ════════════════ */
+function renderFeed(){
+  const svg = $("#feed");
+  if(!S.dragJob || !S.dragOver){ svg.innerHTML=""; return; }
+  const j = jobById(S.dragJob); const t = circleById(S.dragOver);
+  if(!t){ svg.innerHTML=""; return; }
+  const cr = canvas.getBoundingClientRect();
+  const tx = cr.left + S.pan.x + t.x*S.zoom, ty = cr.top + S.pan.y + t.y*S.zoom;
+  let sx, sy;
+  if(j && j.home){
+    const h = circleById(j.home);
+    if(h){ sx = cr.left + S.pan.x + h.x*S.zoom; sy = cr.top + S.pan.y + h.y*S.zoom; }
+  }
+  if(sx==null){ const tr = $("#tray").getBoundingClientRect(); sx = tr.right - 12; sy = tr.top + Math.min(tr.height/2, 300); }
+  const hot = t.kind==="mutual" || (j && j.home && circleById(j.home) && circleById(j.home).kind==="mutual");
+  svg.innerHTML = `
+    <line x1="${sx}" y1="${sy}" x2="${tx}" y2="${ty}" stroke="${hot?"rgba(167,139,250,.6)":"rgba(34,211,238,.55)"}" stroke-width="2" stroke-dasharray="6 10"/>
+    <circle cx="${tx}" cy="${ty}" r="${t.r*S.zoom + 8}" fill="none" stroke="${hot?"rgba(167,139,250,.5)":"rgba(34,211,238,.45)"}" stroke-width="1.5"/>
+    <text x="${(sx+tx)/2}" y="${(sy+ty)/2 - 8}" text-anchor="middle" font-size="10.5" fill="${hot?"#c4b5fd":"#67e8f9"}">${hot?"⇌ share or move?":"file"}</text>`;
+}
+// shared drag-end cleanup: drop highlight + card dimming + feed line
+// (if the board was refocused for the drag and nothing was dropped, the pre-drag view comes back)
+function endDragVisuals(){
+  const hadView = S.dragView, dropped = S.dragDropped;
+  S.dragJob=null; S.dragFrom=null; S.dragOver=null; S.dragView=null; S.dragDropped=false;
+  $$(".circle.dropHot").forEach(x=>x.classList.remove("dropHot"));
+  const plus = $("#plusBtn"); if(plus) plus.classList.remove("dropHot");
+  document.body.classList.remove("jobDim","jobDrag");
+  renderFeed();
+  if(hadView && !dropped){ S.zoom=hadView.z; S.pan.x=hadView.px; S.pan.y=hadView.py; applyView(); }
+}
+
+/* ════════════════ job popup (v1 detail surface, mocked) ════════════════ */
+function showJobPopup(j){
+  modal({
+    title: j.title,
+    kv: [
+      ["work type", `${TYPE_ICON[j.type]} ${j.type}`],
+      ["status", j.status + (j.status==="handoff" ? " — awaiting human review" : "")],
+      ["agent / model", `${j.agent} · ${j.model}`],
+      ["latest event", j.outcome || "—"],
+      ["repo / branch", j.repo && j.repo!=="—" ? j.repo : "—"],
+      ["home", j.home ? `“${circleById(j.home).name}” (${circleById(j.home).kind==="mutual"?"bucket":"project"})` : "unsorted (tray)"],
+      ["shared with ⇌", (j.links||[]).map(l=>"“"+circleById(l).name+"”").join(" · ") || "—"],
+      ...(j.copiedFrom ? [["origin", `⇌ snapshot — copied from mutual-swarm “${j.copiedFromName}” when this project was delivered`]] : []),
+      ["lifecycle", `created ${j.created} · updated ${j.updated} · ${j.events} events`],
+      ["effort / cost", `${fmtTok(j.tokIn)}→${fmtTok(j.tokOut)} tok · $${j.cost.toFixed(2)}`],
+    ],
+    actions: [
+      ["open full job page (real app)", "mbtn", ()=>{ closeModal(); toast("-> would open /job/"+j.id+" in the real app"); }],
+      ["close", "mbtn", closeModal],
+    ]
+  });
+}
+
+/* ════════════════ details (goal / work types / members) ════════════════ */
+function showDetails(c){
+  const isMutual = c.kind==="mutual";
+  modal({
+    title: c.name + " — details",
+    kv: [
+      ["kind", isMutual ? "mutual-swarm ⇌ (job bucket)" : "project"],
+      ...(isMutual
+        ? [["goal", "— none by design (a mutual-swarm has no goal) —"]]
+        : [["goal (endstate, human-set)", c.goal ? c.goal : "— none (grandfathered; required for new projects) —"],
+           ["goal history", "v1 “Deliver an .xlsx with the Costco hotdog price” · v2 “…validated twice” (who/when logged)"]]),
+      ["acceptable work types", c.allow ? c.allow.join(" · ") : "all types"],
+      ["shared with", "bionic (owner) · demo (member)"],
+      ...(S.undelivered[c.id] ? [["undelivered (reopened)", `${S.undelivered[c.id].by} · ${S.undelivered[c.id].at} — ${S.undelivered[c.id].reason}`]] : []),
+    ],
+    actions: [
+      ...(!isMutual ? ["set / replace goal… (never clear)", "mbtn", ()=>{ closeModal(); toast("goal editor — v2: replace allowed, clear blocked (Q5)"); }] : []),
+      ["close", "mbtn", closeModal],
+    ]
+  });
+}
+
+/* ════════════════ archive / delivered ════════════════ */
+function confirmArchive(c){
+  modal({
+    title: `archive “${c.name}”?`,
+    body: "It leaves the current board and moves to the <b>Archived swarms</b> board. Its jobs stay filed where they are; goal, goal history, members and reports are all preserved. You can unarchive anytime.",
+    kv: [["circle", c.name], ["jobs", jobsOf(c).length], ["archived by", "bionic · " + nowLabel()]],
+    actions: [
+      ["cancel", "mbtn", closeModal],
+      ["archive", "mbtn go amber", ()=>{
+        S.archived[c.id] = {by:"bionic", at: nowLabel(), mergedInto:null};
+        delete S.delivered[c.id];
+        if(S.expanded===c.id) S.expanded=null;
+        if(S.sel===c.id) S.sel=null;
+        S.board = "archived";
+        closeModal(); render(); restoreView();
+        toast(`“${c.name}” archived — on the Archived swarms board`, {go:()=>{S.board="archived"; render();}, goLabel:"open archived"});
+      }],
+    ]
+  });
+}
+function doUnarchive(c){
+  const rec = S.archived[c.id];
+  delete S.archived[c.id];
+  S.board = "active"; S.sel=null; S.expanded=null;
+  render(); restoreView();
+  toast(`“${c.name}” restored to the Active swarms board` + (rec && rec.mergedInto ? " (merge was NOT undone — jobs are still in “"+circleById(rec.mergedInto).name+"”)" : ""));
+}
+function confirmDelete(c){
+  const nJobs = JOBS.filter(j=>j.home===c.id).length;
+  const nReports = S.archive.filter(r=>r.name===c.name).length;
+  const nLinks = JOBS.filter(j => (j.links||[]).includes(c.id)).length;
+  const warn = el("div","userList");
+  warn.innerHTML = `⚠ <b>THIS CANNOT BE UNDONE</b><br>“${c.name}” will be <b>permanently deleted</b> from Dokkaebi — it disappears from every board and there is no way to recover it.`;
+  modal({
+    title: `permanently delete “${c.name}”?`,
+    body: "Deleting removes the project and its records from Dokkaebi. The job cards it holds are <b>returned to the unsorted tray</b> (the work itself is kept); shared jobs linked to it lose that link.",
+    kv: [
+      ["project", c.name],
+      ["job cards (kept — returned to unsorted tray)", String(nJobs)],
+      ["archived reports removed", String(nReports)],
+      ["shared links removed", String(nLinks)],
+      ["deleted by", "bionic · " + nowLabel()],
+    ],
+    extra: warn,
+    actions: [
+      ["cancel", "mbtn", closeModal],
+      ["yes — permanently delete (cannot be undone)", "mbtn go red", ()=>doDelete(c)],
+    ]
+  });
+}
+function doDelete(c){
+  // keep the work itself: jobs go back to the unsorted tray; shared links pointing here are dropped
+  JOBS.forEach(j=>{
+    if(j.home===c.id) j.home=null;
+    if((j.links||[]).includes(c.id)) j.links = j.links.filter(x=>x!==c.id);
+  });
+  CIRCLES = CIRCLES.filter(x=>x.id!==c.id);
+  delete S.archived[c.id]; delete S.delivered[c.id]; delete S.undelivered[c.id];
+  S.archive = S.archive.filter(r=>r.name!==c.name);
+  S.sel=null; S.expanded=null;
+  closeModal(); render(); restoreView();
+  toast(`“${c.name}” permanently deleted from Dokkaebi`);
+}
+function doDeliver(c){
+  const sharedIn = JOBS.filter(j => (j.links||[]).includes(c.id) && j.home && circleById(j.home) && circleById(j.home).kind==="mutual");
+  modal({
+    title: `mark “${c.name}” as delivered?`,
+    body: "Delivered means <b>a human</b> considers the project done — this is a human-only action (no agent endpoint). It moves to the <b>Delivered swarms</b> board as a <b>locked, read-only state</b>: 🔒 reports and details only (the bubble can still be repositioned). Shared jobs from a mutual-swarm are <b>copied into the project</b> at delivery so the record is self-contained — copies get a <b>dashed ⇌ border</b>; the originals stay in their buckets.",
+    kv: [["circle", c.name], ["jobs", jobsOf(c).length], ["shared jobs copied in (dashed ⇌ border)", String(sharedIn.length)], ["delivered by", "bionic (human) · " + nowLabel()]],
+    actions: [
+      ["cancel", "mbtn", closeModal],
+      ["mark delivered", "mbtn go green", ()=>{
+        // snapshot: copy shared (mutual-swarm) jobs into the delivered project; originals stay in their buckets
+        sharedIn.forEach(j=>{
+          const home = circleById(j.home);
+          JOBS.push(Object.assign({}, j, { id: j.id+"-"+c.id, home: c.id, links: [], copiedFrom: home.id, copiedFromName: home.name, copyOf: j.id }));
+          j.links = j.links.filter(x=>x!==c.id);
+        });
+        S.delivered[c.id] = {by:"bionic", at:nowLabel()};
+        delete S.archived[c.id];
+        if(S.expanded===c.id) S.expanded=null;
+        if(S.sel===c.id) S.sel=null;
+        S.board = "delivered";
+        closeModal(); render(); restoreView();
+        toast(`“${c.name}” delivered — on the Delivered swarms board` + (sharedIn.length?` · ${sharedIn.length} shared job(s) copied in (dashed ⇌)`:""), {go:()=>{S.board="delivered"; render();}, goLabel:"open delivered"});
+      }],
+    ]
+  });
+}
+function doRestore(c){
+  delete S.delivered[c.id];
+  S.board = "active"; S.sel=null; S.expanded=null;
+  render(); restoreView();
+  toast(`“${c.name}” restored to the Active swarms board`);
+}
+function confirmUndeliver(c){
+  const box = el("div", null);
+  box.innerHTML = `
+    <div class="fld"><div class="lbl" style="margin-bottom:5px;">reason (required · min 5 chars — recorded against the project)</div>
+      <textarea id="udReason" rows="3" placeholder="e.g. goal changed — price source deprecated, reopening to re-scope"></textarea></div>`;
+  const m = modal({
+    title: `mark “${c.name}” undelivered?`,
+    body: "This reopens the project — it moves back to the <b>Active swarms</b> board and becomes editable again (jobs, merges, re-filing). A <b>reason is required</b> and is recorded with who/when for accountability. Job snapshots copied in at delivery are <b>reverted</b> — those jobs return to their mutual-swarm as live shared references (the ⇌ link line is restored).",
+    kv: [["project", c.name], ["requested by", "bionic (human) · " + nowLabel()]],
+    extra: box,
+    actions: [
+      ["cancel", "mbtn", closeModal],
+      ["yes — mark undelivered", "mbtn go amber", null],
+    ]
+  });
+  const ta = m.querySelector("#udReason");
+  const btns = m.querySelectorAll(".acts button");
+  const goBtn = btns[btns.length-1];
+  const sync = ()=>{
+    const ok = ta.value.trim().length >= 5;
+    goBtn.disabled = !ok;
+    goBtn.style.opacity = ok ? "1" : ".45";
+    goBtn.style.cursor = ok ? "pointer" : "not-allowed";
+  };
+  ta.addEventListener("input", sync); sync();
+  goBtn.onclick = ()=>{
+    const reason = ta.value.trim();
+    if(reason.length < 5){ toast("a reason (min 5 chars) is required to mark undelivered"); return; }
+    doUndeliver(c, reason);
+  };
+}
+function doUndeliver(c, reason){
+  // revert the delivery snapshot: remove the copied jobs and re-link the originals (restores ⇌ lines)
+  let restored = 0;
+  JOBS.slice().forEach(j=>{
+    if(j.home===c.id && j.copyOf){
+      const orig = JOBS.find(o=>o.id===j.copyOf);
+      JOBS = JOBS.filter(x=>x.id!==j.id);
+      if(orig && circleById(orig.home) && circleById(orig.home).kind==="mutual" && (orig.links||[]).indexOf(c.id)<0) orig.links = (orig.links||[]).concat(c.id);
+      restored++;
+    }
+  });
+  delete S.delivered[c.id];
+  S.undelivered[c.id] = {by:"bionic", at: nowLabel(), reason};
+  S.board = "active"; S.sel=null; S.expanded=null;
+  closeModal(); render(); restoreView();
+  toast(`“${c.name}” marked undelivered — back on the Active swarms board` + (restored?` · ${restored} shared job(s) re-linked (snapshot reverted)`:"") + ` (reason recorded)`);
+}
+
+/* ════════════════ merge ════════════════ */
+function startMerge(c){
+  if(boardOf(c)==="delivered"){ toast(`🔒 “${c.name}” is delivered — locked (no merges)`); return; }
+  const targets = activeCircles().filter(x=>x.id!==c.id && boardOf(x)==="active" && x.kind===c.kind);
+  if(!targets.length){
+    toast(c.kind==="mutual"
+      ? "no other mutual-swarm on the Active board to merge into (mutual → mutual only)"
+      : "no other project on the Active board to merge into");
+    return;
+  }
+  S.mergeSrc = c.id; S.expanded=null; S.sel=c.id; render(); restoreView();
+}
+function requestMerge(src, target){
+  if(!src || src.id===target.id) return;
+  if(boardOf(src)==="delivered"){ toast(`🔒 “${src.name}” is delivered — locked (no merges)`); S.mergeSrc=null; render(); return; }
+  const moving = JOBS.filter(j => j.home===src.id);
+  const sharedIn = JOBS.filter(j => (j.links||[]).includes(src.id) && j.home && circleById(j.home) && circleById(j.home).kind==="mutual");
+  S.snapshot = {
+    jobs: JOBS.map(j=>({id:j.id, home:j.home, links:(j.links||[]).slice()})),
+    archived: JSON.parse(JSON.stringify(S.archived)),
+    delivered: JSON.parse(JSON.stringify(S.delivered)),
+  };
+  modal({
+    title: `merge “${src.name}” into “${target.name}”?`,
+    body: `<b>${moving.length}</b> job(s) currently in “${src.name}” will be ${src.kind==="mutual"?"re-bucketed":"re-filed"} into “${target.name}”. ` +
+      (sharedIn.length ? `<b>${sharedIn.length}</b> shared link(s) pointing at “${src.name}” will re-point to “${target.name}” (it inherits the usage). ` : "") +
+      `“${src.name}” is then archived with a <b>merged-into</b> record. This is fully undoable.`,
+    kv: [
+      ["source", `“${src.name}” (${src.kind})`],
+      ["target", `“${target.name}” (${target.kind})`],
+      ["moves", moving.map(j=>j.title).join(" · ") || "(no jobs)"],
+      ["shared links re-pointed", sharedIn.map(j=>j.title).join(" · ") || "(none)"],
+      ["recorded by", "bionic · " + nowLabel()],
+    ],
+    actions: [
+      ["cancel", "mbtn", ()=>{ S.mergeSrc=null; closeModal(); resolveCollisions(); render(); }],
+      ["confirm merge", "mbtn go amber", ()=>{
+        for(const j of moving) j.home = target.id;
+        for(const j of sharedIn){ j.links = (j.links||[]).filter(x=>x!==src.id); if(!j.links.includes(target.id)) j.links.push(target.id); }
+        S.archived[src.id] = {by:"bionic", at: nowLabel(), mergedInto: target.id};
+        delete S.delivered[src.id];
+        S.mergeSrc = null; S.sel=null; S.expanded=null;
+        closeModal(); render(); restoreView();
+        toast(`merged “${src.name}” → “${target.name}” (${moving.length} job(s))`, {undo: doUndoMerge, ttl: 60000, go:()=>{S.board="archived"; render();}, goLabel:"see record"});
+      }],
+    ]
+  });
+}
+function doUndoMerge(){
+  if(!S.snapshot){ toast("nothing to undo"); return; }
+  JOBS.forEach(j=>{ const s = S.snapshot.jobs.find(x=>x.id===j.id); if(s){ j.home=s.home; j.links=s.links.slice(); } });
+  S.archived = JSON.parse(JSON.stringify(S.snapshot.archived));
+  S.delivered = JSON.parse(JSON.stringify(S.snapshot.delivered));
+  S.snapshot = null;
+  S.board = "active"; S.sel=null; S.expanded=null;
+  render(); restoreView();
+  toast("merge undone — pre-merge state restored");
+}
+
+/* ════════════════ new project / mutual (top-right +) ════════════════ */
+function openCreate(prefillJob){
+  const root = $("#modalRoot"); root.innerHTML = "";
+  const m = el("div","modal");
+  const st = { kind:"project", types:new Set() };
+  m.innerHTML = `
+    <h3>create new project-swarm</h3>
+    <p>Goal is <b>required</b> for projects (human-set endstate — the whole point of Dokkaebi). A <b>mutual-swarm</b> is a job bucket and has <b>no goal</b>.</p>
+    <div class="fld"><div class="lbl" style="margin-bottom:5px;">name (required)</div>
+      <input id="cName" placeholder="e.g. Hotdog Price Watch" value="${prefillJob ? (jobById(prefillJob)||{}).title||"" : ""}"></div>
+    <div class="fld"><div class="lbl" style="margin-bottom:5px;">kind</div>
+      <div class="rpRow">
+        <button class="chip on" id="cKindP">project (goal required)</button>
+        <button class="chip" id="cKindM">mutual-swarm ⇌ (bucket · no goal)</button>
+      </div></div>
+    <div class="fld" id="cGoalBox"><div class="lbl" style="margin-bottom:5px;">goal / endstate (required, human-set)</div>
+      <textarea id="cGoal" rows="2" placeholder="e.g. Deliver an .xlsx with the Costco hotdog price, validated twice"></textarea></div>
+    <div class="fld"><div class="lbl" style="margin-bottom:5px;">acceptable work types (none = all)</div>
+      <div class="rpRow" id="cTypes">
+        <button class="chip" data-t="code">code</button>
+        <button class="chip" data-t="writing">writing</button>
+        <button class="chip" data-t="research">research</button>
+        <button class="chip" data-t="data">data</button>
+      </div></div>
+    <div class="acts">
+      <button class="mbtn" id="cCancel">cancel</button>
+      <button class="mbtn go" id="cCreate">create</button>
+    </div>`;
+  root.appendChild(m); root.classList.add("open");
+  const setKind = k => {
+    st.kind = k;
+    $("#cKindP").classList.toggle("on", k==="project");
+    $("#cKindM").classList.toggle("on", k==="mutual");
+    $("#cGoalBox").style.display = k==="project" ? "block" : "none";
+  };
+  $("#cKindP").onclick = ()=>setKind("project");
+  $("#cKindM").onclick = ()=>setKind("mutual");
+  $$("#cTypes .chip", m).forEach(ch => ch.onclick = ()=>{
+    const t = ch.dataset.t;
+    if(st.types.has(t)){ st.types.delete(t); ch.classList.remove("on"); } else { st.types.add(t); ch.classList.add("on"); }
+  });
+  $("#cCancel").onclick = closeModal;
+  $("#cCreate").onclick = ()=>{
+    const name = $("#cName").value.trim();
+    if(!name){ toast("name is required"); return; }
+    const goal = st.kind==="project" ? $("#cGoal").value.trim() : null;
+    if(st.kind==="project" && !goal){ toast("goal is required for a project (v2 rule) — or create it as a mutual-swarm (no goal)"); return; }
+    const id = "p" + Date.now().toString(36);
+    CIRCLES.push({
+      id, name, kind: st.kind,
+      x: WORLD.w/2 + (Math.random()*240-120), y: WORLD.h/2 + (Math.random()*140-70),
+      r: 104, live:false, goal, allow: st.types.size ? [...st.types] : null,
+    });
+    resolveCollisions();
+    if(prefillJob){ const j = jobById(prefillJob); if(j){ j.home = id; j.links = []; } }
+    closeModal();
+    S.sel = null; S.expanded = null;
+    render(); restoreView();
+    toast(`created ${st.kind} “${name}”` + (prefillJob ? " — job filed into it" : ""));
+  };
+}
+/* new-project corner pin — default top-left; 📌 opens the corner picker (persisted) */
+const PLUS_KEY = "swarm_v2_plus_corner";
+function setPlusCorner(c, save=true){
+  S.plusCorner = c;
+  const wrap = $("#plusWrap");
+  wrap.classList.remove("at-tl","at-tr","at-bl","at-br");
+  wrap.classList.add("at-"+c);
+  const cw = $("#canvasWrap");
+  cw.classList.toggle("plus-bl", c==="bl");
+  cw.classList.toggle("plus-br", c==="br");
+  $$("#plusCorners button").forEach(b=>b.classList.toggle("on", b.dataset.c===c));
+  if(save){ try{ localStorage.setItem(PLUS_KEY, c); }catch(e){} }
+  positionPlusUnderHint();
+}
+$("#plusPin").addEventListener("click", e=>{
+  e.stopPropagation();
+  $("#plusCorners").classList.toggle("open");
+});
+$$("#plusCorners button").forEach(b=>b.addEventListener("click", e=>{
+  e.stopPropagation();
+  setPlusCorner(b.dataset.c);
+  $("#plusCorners").classList.remove("open");
+  toast(`＋ pinned to the ${b.dataset.c==="tl"?"top-left":b.dataset.c==="tr"?"top-right":b.dataset.c==="bl"?"bottom-left":"bottom-right"} corner`);
+}));
+document.addEventListener("pointerdown", e=>{
+  if(!e.target.closest("#plusWrap")) $("#plusCorners").classList.remove("open");
+});
+$("#plusBtn").addEventListener("click", e=>{
+  if(e.target.closest("#plusPin,#plusCorners")) return;
+  openCreate(null);
+});
+$("#plusBtn").addEventListener("dragover", e=>{
+  if(!S.dragJob) return;
+  e.preventDefault(); e.dataTransfer.dropEffect="move";
+  $("#plusBtn").classList.add("dropHot");
+  document.body.classList.add("jobDim");
+});
+$("#plusBtn").addEventListener("dragleave", ()=>{
+  $("#plusBtn").classList.remove("dropHot");
+  document.body.classList.remove("jobDim");
+});
+$("#plusBtn").addEventListener("drop", e=>{
+  e.preventDefault();
+  const vid = e.dataTransfer.getData("text/plain");
+  S.dragDropped = true;
+  endDragVisuals();
+  if(vid) openCreate(vid);
+});
+
+/* ════════════════ report drawer ════════════════ */
+const LEVELS = ["short","medium","detailed","ludicrous"];
+const RANGES = [["1h","last hour"],["1d","last day"],["1w","last week"],["1q","last quarter"],["custom","custom range"]];
+function openReport(id){
+  S.reportFor = id;
+  const c = circleById(id);
+  $("#rpFor").textContent = `for “${c.name}” — ${jobsOf(c).length} job(s) · human-only, archived append-only`;
+  $("#rpLevels").innerHTML = "";
+  LEVELS.forEach(l=>{
+    const b = el("button","chip"+(S.rpLevel===l?" on":""), l + (l==="ludicrous"?" (all data)":""));
+    b.onclick = ()=>{ S.rpLevel=l; $$("#rpLevels .chip").forEach(x=>x.classList.remove("on")); b.classList.add("on"); };
+    $("#rpLevels").appendChild(b);
+  });
+  $("#rpRanges").innerHTML = "";
+  RANGES.forEach(([k,label])=>{
+    const b = el("button","chip"+(S.rpRange===k?" on":""), label);
+    b.onclick = ()=>{ S.rpRange=k; $$("#rpRanges .chip").forEach(x=>x.classList.remove("on")); b.classList.add("on"); $("#rpCustom").style.display = k==="custom"?"flex":"none"; };
+    $("#rpRanges").appendChild(b);
+  });
+  $("#rpCustom").style.display = S.rpRange==="custom" ? "flex" : "none";
+  $("#report").classList.add("open");
+  renderArchiveList();
+}
+function rangeLabel(){
+  if(S.rpRange==="custom"){
+    const f = $("#rpFrom").value, t = $("#rpTo").value;
+    if(!f || !t) return null;
+    return {label: f.replace("T"," ") + " -> " + t.replace("T"," "), from:f, to:t};
+  }
+  return {label: { "1h":"last hour","1d":"last day","1w":"last week","1q":"last quarter" }[S.rpRange], from:null, to:null};
+}
+function sampleReport(name, level, range, jobs){
+  const goal = (circleById(name) && circleById(name).goal) || "(no goal set)";
+  const L = {
+    short: `## Brief
+- goal: ${goal}
+- headline: ${jobs.length} job(s) in range — ${jobs.map(j=>j.status).join(", ")||"no activity"}
+- next: validate the Costco hotdog price against a 2nd source and ship the .xlsx`,
+    medium: `## What was done
+${jobs.map(j=>`- **${j.type}** · ${j.title} — \`${j.status}\`, ${j.agent}, $${j.cost.toFixed(2)}${j.home&&circleById(j.home)&&circleById(j.home).kind==="mutual"?" (shared from bucket "+circleById(j.home).name+")":""}`).join("\n") || "- (no activity in range)"}
+
+## Not yet
+- .xlsx artifact not yet delivered (goal evidence pending)`,
+    detailed: `## Per-job review
+${jobs.map(j=>`### job·${j.id} — ${j.title}
+- ${j.type} · ${j.status} · ${j.agent} · $${j.cost.toFixed(2)} · updated ${j.updated}
+- home: ${j.home?circleById(j.home).name:"unsorted"}${(j.links||[]).length?" · shared with "+j.links.map(l=>circleById(l).name).join(", "):""}
+- evidence: latest event logged; tokens/cost recorded`).join("\n\n") || "(no jobs in range)"}
+
+## Goal coverage
+- verdict: **PARTIAL** — research done, artifact + 2nd-source validation outstanding`,
+    ludicrous: `## Project
+- goal: ${goal} · set by bionic (human-only) · history: 2 versions logged
+
+## Jobs (full record)
+${jobs.map(j=>`### job·${j.id} — ${j.title}
+- work_type: ${j.type} | status: ${j.status} | agent: ${j.agent}
+- cost: $${j.cost.toFixed(2)} | updated: ${j.updated} | full id: ${j.id}
+- home: ${j.home?circleById(j.home).name+" ("+(circleById(j.home).kind==="mutual"?"bucket":"project")+")":"unsorted"}
+- shared links: ${(j.links||[]).map(l=>circleById(l).name).join(", ")||"—"}
+- events: full append-only log (omitted in this mock)`).join("\n\n")}
+
+---
+_End of record. Append-only archive — this report is retained (no delete)._`,
+  };
+  return `# ${name} — ${level} report (range: ${range})
+
+**Model:** template (no LLM in this mock) · **by:** bionic · **when:** ${nowLabel()}
+**Scope:** ${jobs.length} job(s) in range
+
+${L[level]||""}`;
+}
+function genReport(){
+  const c = circleById(S.reportFor); if(!c) return;
+  const r = rangeLabel();
+  if(!r){ toast("pick a custom from + to (or a preset) first"); return; }
+  const jobs = jobsOf(c);
+  const md = sampleReport(c.name, S.rpLevel, r.label, jobs);
+  const rec = {name:c.name, level:S.rpLevel, range:r.label, model:"template", when:nowLabel(), by:"bionic", jobs:jobs.length, md, custom: S.rpRange==="custom"};
+  S.report = rec; S.archive.unshift(rec);
+  renderOut(); renderArchiveList();
+  toast(`report archived — ${rec.level} · ${rec.range} · template (v2: ${rec.custom?"custom range":"preset"})`);
+}
+function renderOut(){
+  const out = $("#rpOut");
+  if(!S.report){ out.innerHTML=""; return; }
+  const r = S.report;
+  out.innerHTML = `
+    <div class="accHead">
+      <b>${r.level}</b> · range <b>${r.range}</b> · model <b>${r.model}</b> · ${r.jobs} job(s) in scope · by <b>${r.by}</b> · ${r.when}
+    </div>
+    <div class="mdBlock"></div>
+    <div class="expRow">
+      <button class="cbtn" id="xMd">⬇ .md</button>
+      <button class="cbtn" id="xJson">⬇ .json</button>
+      <button class="cbtn" id="xPrint">🖨 print / PDF</button>
+    </div>`;
+  const block = $(".mdBlock", out);
+  block.textContent = r.md;
+  $("#xMd", out).onclick = ()=>dl(`report-${r.name.replace(/\s+/g,"-").toLowerCase()}-${r.level}-${Date.now()}.md`, r.md, "text/markdown");
+  $("#xJson", out).onclick = ()=>dl(`report-${r.name.replace(/\s+/g,"-").toLowerCase()}-${r.level}-${Date.now()}.json`, JSON.stringify({name:r.name, level:r.level, range:r.range, model:r.model, jobs:r.jobs, by:r.by, when:r.when, markdown:r.md}, null, 2), "application/json");
+  $("#xPrint", out).onclick = ()=>toast("print view -> browser “save as PDF” (concept)");
+}
+function renderArchiveList(){
+  const box = $("#rpArchive"); if(!box) return;
+  const c = S.reportFor ? circleById(S.reportFor) : null;
+  const items = S.archive.filter(a=> !c || a.name===c.name);
+  box.innerHTML = `<div class="tag" style="color:var(--faint); margin-bottom:7px;">past reports (${items.length})</div>`;
+  for(const a of items.slice(0,6)){
+    const it = el("div","archItem");
+    it.innerHTML = `
+      <div class="info"><b>${a.level}</b> · ${a.range} · ${a.model}<div class="t2">${a.when} · by ${a.by} · ${a.jobs} job(s)</div></div>
+      <button data-a="load">load</button><button data-a="dl">.md</button>`;
+    $$("button", it).forEach(b=>{
+      b.onclick = ()=>{ if(b.dataset.a==="load"){ S.report=a; renderOut(); } else dl(`report-${a.level}.md`, a.md, "text/markdown"); };
+    });
+    box.appendChild(it);
+  }
+  if(!items.length) box.appendChild(el("div",null,'<span style="font-size:11px; color:#52525b;">no reports yet.</span>'));
+}
+function dl(name, text, type){
+  const b = new Blob([text], {type});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(b); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+  toast(`⬇ exported ${name}`);
+}
+$("#rpClose").onclick = ()=>{ $("#report").classList.remove("open"); S.reportFor=null; };
+$("#rpGen").onclick = genReport;
+
+/* ════════════════ header controls ════════════════ */
+$("#boardSeg").addEventListener("click", e=>{
+  const b = e.target.closest("button"); if(!b) return;
+  S.board = b.dataset.b; S.expanded=null; S.mergeSrc=null; S.sel=null;
+  S.warnPairs=null;
+  render(); restoreView();
+});
+$("#kindChips").addEventListener("click", e=>{
+  const b = e.target.closest(".chip"); if(!b) return;
+  S.kind = b.dataset.k;
+  $$("#kindChips .chip").forEach(x=>x.classList.toggle("on", x===b)); render();
+});
+$("#liveChips").addEventListener("click", e=>{
+  const b = e.target.closest(".chip"); if(!b) return;
+  S.live = b.dataset.l;
+  $$("#liveChips .chip").forEach(x=>x.classList.toggle("on", x===b)); render();
+});
+$("#search").addEventListener("input", e=>{ S.q = e.target.value; render(); applySearchFit(); });
+function toggleTray(){
+  const t = $("#tray"); t.classList.toggle("closed");
+  const closed = t.classList.contains("closed");
+  $("#trayToggle").textContent = closed ? "←" : "→";
+  $("#trayToggle").title = closed ? "expand tray" : "collapse tray";
+}
+$("#trayToggle").onclick = e=>{ e.stopPropagation(); toggleTray(); };
+// collapsed rail: any click on it re-opens the tray (the button alone used to be unreachable)
+$("#tray").addEventListener("click", e=>{
+  if($("#tray").classList.contains("closed")) toggleTray();
+});
+$("#btnReset").onclick = ()=>{
+  JOBS = seedJobs(); CIRCLES = seedCircles();
+  S.archived={}; S.delivered={}; S.undelivered={}; S.expanded=null; S.mergeSrc=null; S.sel=null;
+  S.board="active"; S.report=null; S.warnPairs=null; S.snapshot=null; S.viewBackup=null;
+  S.q=""; $("#search").value="";
+  S.archive = seedArchive();
+  render(); fitView();
+  toast("demo reset");
+};
+document.addEventListener("keydown", e=>{
+  if(e.key!=="Escape") return;
+  if($("#modalRoot").classList.contains("open")){ S.warnPairs=null; renderWires(); return closeModal(); }
+  if($("#decide").classList.contains("open")) return $("#decide").classList.remove("open");
+  if($("#report").classList.contains("open")) return $("#rpClose").onclick();
+  if(S.mergeSrc){ S.mergeSrc=null; return render(); }
+  if(S.expanded || S.sel){ S.expanded=null; S.sel=null; restoreView(); return render(); }
+});
+
+/* ════════════════ decisions ════════════════ */
+const QUESTIONS = [
+  {id:"Q1", q:"Mutual-swarm semantics", locked:"mutual = job bucket (no goal) + share links out to project bubbles; drag bucket-job -> bubble asks SHARE (job stays, link created) vs MOVE (leaves bucket); MOVE breaks existing links — dialog lists the bubbles using it and lights their lines on the board", alts:[]},
+  {id:"Q2", q:"Can a project merge into a mutual-swarm?", rec:"no — project→project, mutual→mutual only", alts:["allow project→mutual merge"]},
+  {id:"Q3", q:"Board states + where they live", locked:"three-state top-right switcher — Active swarms / Delivered swarms / Archived swarms; delivered = human-only LOCKED state — reports & details only; ↩ mark undelivered reopens to Active but REQUIRES a recorded reason", alts:[]},
+  {id:"Q4", q:"Opening a bubble", locked:"click the bubble = open (select + expand); no separate “open” button; action buttons (details · report · merge · mark delivered · archive) appear only while the bubble is selected; click hub / Esc / empty canvas = close", alts:[]},
+  {id:"Q5", q:"Goal required: grandfather the 3 existing no-goal projects; replace-able but never clearable? (mutuals have no goal at all)", rec:"yes", alts:["allow clearing with a required reason field"]},
+  {id:"Q6", q:"Merge undo", rec:"60 s toast AND a persistent “undo merge” row on the archive card (until superseded)", alts:["toast only","archive row only"]},
+  {id:"Q7", q:"Export formats", rec:".md + .json + print (-> PDF via browser) — zero server cost", alts:[".md only","add real server-side PDF"]},
+  {id:"Q8", q:"Collision handling", rec:"free placement + separation pass (circles slide apart) + auto-arrange button", alts:["deterministic packing as the default layout (less freedom)"]},
+  {id:"Q9", q:"While expanded: review cards can be dropped onto other circles to re-file / share?", rec:"yes — review and re-file in one state", alts:["no — expand is read-only review"]},
+];
+const DKEY = "swarm_v2_decisions_v2";
+function loadDecisions(){ try{ return JSON.parse(localStorage.getItem(DKEY)||"{}"); }catch{ return {}; } }
+function renderDecisions(){
+  const box = $("#qRows"); box.innerHTML = "";
+  const cur = loadDecisions();
+  for(const q of QUESTIONS){
+    const row = el("div","qRow");
+    if(q.locked){
+      row.innerHTML = `<div class="qT"><span class="qid">${q.id}</span> ${q.q} <span class="lockBadge">locked by your feedback</span></div>
+        <div class="qRec" style="color:#86efac;">${q.locked}</div>`;
+    } else {
+      row.innerHTML = `<div class="qT"><span class="qid">${q.id}</span> ${q.q}</div><div class="qRec">recommended: ${q.rec}</div>`;
+      const sel = el("select");
+      for(const o of [q.rec, ...q.alts, "other…"]){ sel.appendChild(el("option",null,o)); }
+      sel.value = cur[q.id] || q.rec;
+      sel.onchange = ()=>{ const d = loadDecisions(); d[q.id] = sel.value; localStorage.setItem(DKEY, JSON.stringify(d)); };
+      if(cur[q.id]) sel.value = cur[q.id];
+      row.appendChild(sel);
+    }
+    box.appendChild(row);
+  }
+}
+$("#btnDecide").onclick = ()=>{ renderDecisions(); $("#decide").classList.add("open"); };
+$("#decideClose").onclick = ()=>$("#decide").classList.remove("open");
+$("#decideResetAll").onclick = ()=>{ localStorage.removeItem(DKEY); renderDecisions(); toast("open questions reset to recommended"); };
+$("#copyDecisions").onclick = async ()=>{
+  const d = loadDecisions();
+  const txt = "Swarm v2 — my decisions:\n" + QUESTIONS.map(q=>`${q.id}: ${q.locked ? "LOCKED — "+q.locked : (d[q.id] || q.rec)}`).join("\n");
+  try{ await navigator.clipboard.writeText(txt); toast("⧉ decisions copied — paste them back to me"); }
+  catch{ prompt("copy:", txt); }
+  $("#decide").classList.remove("open");
+};
+
+/* ════════════════ init ════════════════ */
+let plusCorner = "tl";
+try{ plusCorner = localStorage.getItem(PLUS_KEY) || "tl"; }catch(e){}
+if(!["tl","tr","bl","br"].includes(plusCorner)) plusCorner = "tl";
+setPlusCorner(plusCorner, false);
+render();
+fitView();
+</script>
+</body>
+</html>

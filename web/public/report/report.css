@@ -1,0 +1,338 @@
+/* ============================================================
+   Dokkaebi — Report PDF Template (v1 mockup)
+   One canonical template for every report level.
+   Light paper theme; accent configurable (default: app cyan).
+   Print-first: A4 @page, mm-based spacing, print-safe colors.
+   ============================================================ */
+
+:root {
+  /* ink scale */
+  --ink:   #171a20;
+  --ink-2: #3e4450;
+  --ink-3: #7d8391;
+  --line:  #e2e4e9;
+  --soft:  #f4f5f7;
+  --paper: #ffffff;
+
+  /* --- configurable accent (default = app cyan, print-safe) --- */
+  --accent:      #0e7490;
+  --accent-deep: #155e75;
+  --accent-soft: #e9f5f9;
+  --accent-line: #c3e2ec;
+
+  /* status (kept semantic, independent of accent) */
+  --ok:   #1a7f4b;  --ok-soft:   #e9f5ee;
+  --run:  #0e7490;  --run-soft:  #e9f5f9;
+  --fail: #b42318;  --fail-soft: #fbeae7;
+  --wait: #5f6875;  --wait-soft: #f0f1f4;
+
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+}
+
+/* Standard-white (neutral) variant — no accent color, pure grayscale.
+   Apply with: <html data-theme="mono"> (or .rpt.mono wrapper) */
+:root[data-theme="mono"], .rpt.mono {
+  --accent:      #414b57;
+  --accent-deep: #333b45;
+  --accent-soft: #f1f2f4;
+  --accent-line: #d8dbe0;
+}
+
+@page {
+  size: A4;
+  margin: 13mm 13mm 15mm 13mm;   /* bottom margin reserved for page footer */
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0; padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 10.8px;
+  line-height: 1.55;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.rpt { max-width: none; }
+
+/* ============================ header ============================ */
+
+.rpt-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.rpt-eyebrow {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 3px 0;
+}
+
+.rpt-title {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.012em;
+  line-height: 1.18;
+  color: var(--ink);
+  margin: 0;
+  max-width: 88%;
+  overflow-wrap: anywhere;
+}
+.rpt-title a { color: inherit; text-decoration: none; }
+.bubble-mark { font-size: 13px; font-weight: 700; color: var(--accent); margin-left: 4px; }
+
+.rpt-goal {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 8px 0 0 0;
+  padding: 5px 10px;
+  background: var(--accent-soft);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 4px 4px 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  max-width: 72%;
+}
+.rpt-goal .lbl {
+  font-size: 7.8px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-deep);
+  flex: none;
+}
+.rpt-goal.none { background: var(--soft); border-left-color: var(--line); color: var(--ink-3); font-style: italic; font-weight: 400; }
+.rpt-goal.none .lbl { color: var(--ink-3); }
+
+.rpt-logo {
+  flex: none;
+  width: 48px; height: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+}
+
+.rpt-rule {
+  height: 2px;
+  background: var(--accent);
+  border: none;
+  margin: 10px 0 0 0;
+  border-radius: 1px;
+}
+
+/* ========================= meta strip =========================== */
+
+.rpt-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px 10px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+  margin: 8px 0 0 0;
+}
+.rpt-meta .cell { min-width: 0; }
+.rpt-meta .k {
+  display: block;
+  font-size: 7.3px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin-bottom: 1px;
+  white-space: nowrap;
+}
+.rpt-meta .v {
+  font-size: 10.3px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rpt-meta .v .sub { font-weight: 400; color: var(--ink-3); }
+
+/* ============================ body ============================== */
+
+.rpt-body { margin-top: 12px; }
+
+.rpt-body h1 {
+  font-size: 14.5px; font-weight: 750; margin: 14px 0 6px;
+  letter-spacing: -0.005em;
+}
+.rpt-body h2 {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.01em;
+  margin: 16px 0 6px;
+  break-after: avoid;
+}
+.rpt-body h2::after {
+  content: "";
+  flex: none;
+  width: 22px; height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+}
+.rpt-body h3 {
+  font-size: 11.3px; font-weight: 650;
+  margin: 12px 0 4px;
+  break-after: avoid;
+}
+.rpt-body p  { margin: 4px 0; }
+.rpt-body p:first-child { margin-top: 0; }
+
+.rpt-body ul, .rpt-body ol { margin: 4px 0; padding-left: 15px; }
+.rpt-body li { margin: 2.5px 0; }
+.rpt-body ul ul, .rpt-body ul ol, .rpt-body ol ul { margin: 2px 0; }
+.rpt-body li ul, .rpt-body li ol { margin: 2px 0; }
+
+.rpt-body strong { font-weight: 650; color: var(--ink); }
+.rpt-body em     { color: var(--ink-2); }
+
+.rpt-body code {
+  font-family: var(--mono);
+  font-size: 9.2px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 3px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.rpt-body a { color: var(--accent-deep); text-decoration: none; border-bottom: 1px solid var(--accent-line); }
+
+.rpt-body hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
+
+.rpt-body .note { color: var(--ink-3); font-size: 9.8px; }
+
+/* ======================= chips / badges ========================= */
+
+.jobid {
+  font-family: var(--mono);
+  font-size: 8.8px !important;
+  font-weight: 600 !important;
+  background: var(--soft) !important;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 4px !important;
+  white-space: nowrap;
+}
+
+/* job-id chip (id + job name) — linked to the Dokkabī job page */
+.joblink {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  border-radius: 4px;
+  padding: 1.5px 7px 1.5px 2px;
+  vertical-align: baseline;
+}
+a.joblink .jobid {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 2px;
+}
+.jobname { font-size: 9px; color: var(--ink-2); overflow-wrap: anywhere; }
+.wt { font-size: 9.3px; color: var(--ink-3); }
+.sep { color: var(--ink-3); }
+
+/* detailed-level job cards — 1) job & id, 2) type & status, 3) agent/user; rule between jobs */
+.jobcard { padding: 7px 0 8px; break-inside: avoid; }
+.jobcard + .jobcard { border-top: 1px solid var(--line); margin-top: 7px; }
+.jc-line1 { font-size: 11px; line-height: 1.45; color: var(--ink); }
+.jc-title { font-weight: 650; }
+.jc-line2 { margin-top: 2.5px; font-size: 9.5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.jc-line3 { margin-top: 2.5px; font-size: 9.5px; color: var(--ink-3); }
+.jc-dot { color: var(--ink-3); }
+
+/* event data blocks — formatted raw data for humans */
+.evdata {
+  margin: 4px 0 2px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 8px;
+  break-inside: avoid;
+}
+.evdata-row { display: flex; gap: 8px; align-items: baseline; padding: 1px 0; }
+.evdata-row .k {
+  flex: none;
+  width: 86px;
+  font-family: var(--mono);
+  font-size: 8.2px;
+  color: var(--ink-3);
+  letter-spacing: 0.02em;
+}
+.evdata-row .v {
+  font-family: var(--mono);
+  font-size: 8.8px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.evdata-pre {
+  margin: 4px 0 2px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.st {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 8.6px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.5px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.st::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.st-ok   { color: var(--ok);   background: var(--ok-soft); }
+.st-run  { color: var(--run);  background: var(--run-soft); }
+.st-fail { color: var(--fail); background: var(--fail-soft); }
+.st-wait { color: var(--wait); background: var(--wait-soft); }
+
+.st-count { font-size: 9.8px; font-weight: 700; color: var(--ink); margin-left: 2px; }
+
+/* =========================== closing ============================ */
+
+.rpt-end {
+  margin-top: 16px;
+  border-top: 2px solid var(--accent);
+  padding-top: 5px;
+  font-size: 8.3px;
+  color: var(--ink-3);
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* ======================= print hygiene ========================== */
+
+.rpt-body section, .rpt-body .block { break-inside: auto; }
+li { break-inside: avoid; }
+h1, h2, h3 { break-after: avoid-page; }

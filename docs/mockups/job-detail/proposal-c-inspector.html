@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proposal C · Phase Inspector — Dokkaebi job detail</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* ---------- proposal C specifics ---------- */
+  .insp { padding-bottom: 40px; }
+  .i-head { margin: 18px 0 12px; display: grid; gap: 8px; }
+  .i-head .row1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .i-head h1 { margin: 0; font-size: 18px; font-weight: 650; color: var(--t1); flex: 1; min-width: 240px; letter-spacing: -0.01em; line-height: 1.45; }
+  .i-head .row2 { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+  .i-head .bar { margin-top: 2px; }
+
+  .i-grid { display: grid; grid-template-columns: 330px 1fr; gap: 16px; align-items: start; margin-top: 6px; }
+  @media (max-width: 920px) { .i-grid { grid-template-columns: 1fr; } }
+
+  /* stepper */
+  .stepper { list-style: none; margin: 0 0 0 10px; padding: 0 0 0 18px; border-left: 2px solid var(--border); display: grid; gap: 2px; }
+  .step { position: relative; display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 9px; cursor: pointer; border: 1px solid transparent; }
+  .step:hover { background: var(--panel); }
+  .step.on { background: var(--panel); border-color: var(--border); }
+  .step .node {
+    position: absolute; left: -26px; top: 50%; transform: translateY(-50%);
+    width: 12px; height: 12px; border-radius: 50%; background: #3f3f46; border: 2px solid var(--bg);
+  }
+  .step.on .node { background: var(--sky); box-shadow: 0 0 0 3px var(--sky-bg); }
+  .step .n { font-family: var(--mono); font-size: 11px; color: var(--t5); }
+  .step .l { font-size: 13.5px; color: var(--t2); font-weight: 550; }
+  .step.on .l { color: var(--t1); }
+  .step .c { margin-left: auto; font-size: 10.5px; color: var(--t5); font-family: var(--mono); }
+  .step .tone-rose .node {}
+  .step-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-left: 6px; vertical-align: middle; }
+  /* “∗ all” option (borrowed from proposal B) */
+  .step.all { border-style: dashed; }
+  .step.all .n { font-size: 13px; color: var(--t3); }
+  /* phase markers inside the “all” stream */
+  .phase-divider {
+    display: flex; align-items: center; gap: 8px; margin: 6px 0 0;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--t4);
+  }
+  .phase-divider .pd-n { font-family: var(--mono); font-size: 10px; color: var(--t5); letter-spacing: 0; }
+  .phase-divider::after { content: ""; flex: 1; border-top: 1px dashed var(--border-soft); }
+
+  /* inspector */
+  .inspector { position: sticky; top: 64px; }
+  @media (max-width: 920px) { .inspector { position: static; } }
+  .insp-card { padding: 18px 20px; }
+  .insp-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .insp-head h2 { margin: 0; font-size: 17px; font-weight: 650; color: var(--t1); }
+  .insp-head .spacer { flex: 1; }
+  .insp-summary { margin: 8px 0 14px; font-size: 13.5px; color: var(--t3); line-height: 1.6; }
+  .insp-events { display: grid; gap: 10px; }
+  .insp-actions { display: flex; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-soft); flex-wrap: wrap; }
+  .nav-row { display: flex; gap: 8px; margin-top: 14px; }
+
+  .toneband { height: 3px; border-radius: 2px; margin: -18px -20px 14px; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wrap topbar-in">
+    <a class="back" href="https://localhost:3000/">← board</a>
+    <span class="prop-tag">Proposal C · Phase Inspector</span>
+    <div class="top-actions">
+      <span id="pill"></span>
+      <button class="btn ghost sm" onclick="copyText(this, jobLink())">copy link</button>
+    </div>
+  </div>
+</div>
+
+<main class="wrap insp">
+  <!-- head -->
+  <div class="i-head">
+    <div class="row1">
+      <h1 id="task"></h1>
+      <button class="btn sm" onclick="copyText(this, phaseMarkdown(currentPhase()))">copy phase as markdown</button>
+    </div>
+    <div class="row2" id="metaRow"></div>
+    <div class="bar"><i style="width:100%"></i></div>
+  </div>
+
+  <div class="i-grid">
+    <!-- ============ stepper ============ -->
+    <aside>
+      <div class="card" style="padding: 14px 14px 14px 10px">
+        <div class="label" style="padding-left:6px">Work phases · pick one to inspect</div>
+        <ol class="stepper" id="stepper" style="margin-top:12px"></ol>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="label">Session</div>
+        <div style="margin-top:9px; display:grid; gap:6px; font-size:12.5px; color:var(--t3)">
+          <div>created <b style="color:var(--t2)" id="sCreated"></b></div>
+          <div>finished <b style="color:var(--t2)" id="sFinished"></b></div>
+          <div>duration <b style="color:var(--t2)" id="sDur"></b></div>
+          <div>tokens <b style="color:var(--t2)"><span id="sTokIn"></span> in / <span id="sTokOut"></span> out</b></div>
+          <div>cost <b style="color:var(--t2)" id="sCost"></b></div>
+          <div>digest <b style="color:var(--t2)">template</b></div>
+        </div>
+        <details style="margin-top:10px">
+          <summary>export full log (JSON)</summary>
+          <pre class="rawjson" id="sExport"></pre>
+        </details>
+      </div>
+    </aside>
+
+    <!-- ============ inspector ============ -->
+    <section class="inspector" id="inspector"></section>
+  </div>
+
+  <!-- ============ deliverables ============ -->
+  <section>
+    <div class="section-head"><h2>Deliverables &amp; review</h2><span class="muted">independent of the selected phase</span></div>
+    <div class="grid2">
+      <div class="card">
+        <div class="label">Final change</div>
+        <div style="margin-top:10px" id="artCard"></div>
+      </div>
+      <div class="card">
+        <div class="label">Code review</div>
+        <div class="empty" style="margin-top:10px">
+          <b>None on this job.</b> The agent logged the change as an artifact (seq 8) instead of
+          <code>code_propose</code>. A formal proposal would render here with its diff, status, comments,
+          and the <b>approve · request changes · reject</b> actions.
+        </div>
+        <div class="label" style="margin-top:14px">Handoff</div>
+        <div class="empty" style="margin-top:10px">
+          <b>None — completed in one pass.</b> Handed-off jobs show <code>context.md</code>, the diff at that
+          snapshot, the version chain, and resume instructions.
+        </div>
+      </div>
+    </div>
+
+    <div class="footnote">
+      Mockup C — “Phase Inspector”. Everything fits one screen: scan phases on the left, inspect any one on the right,
+      deliverables always visible below. Good for review sessions where you alternate between “what’s the outcome?”
+      and “why did it decide that?”.
+    </div>
+  </section>
+</main>
+
+<script src="shared.js"></script>
+<script>
+  const $ = (s) => document.querySelector(s);
+
+  $("#task").textContent = JOB.task;
+  $("#metaRow").innerHTML =
+    `<span class="chip"><b>${esc(JOB.agent.name)}</b> ${esc(JOB.agent.provider)} · ${esc(JOB.agent.model)}</span>` +
+    `<span class="chip">user · <b>${esc(JOB.user)}</b></span>` +
+    `<span class="chip">repo · <b>${esc(JOB.repo)}</b></span>` +
+    `<span class="chip"><b>${JOB.id.slice(0, 8)}…</b></span>` +
+    `<span class="chip">${JOB.events.length} events · ${dur(JOB.created_at, JOB.finished_at)}</span>`;
+  $("#sCreated").textContent = new Date(JOB.created_at).toLocaleString();
+  $("#sFinished").textContent = new Date(JOB.finished_at).toLocaleString();
+  $("#sDur").textContent = dur(JOB.created_at, JOB.finished_at);
+  $("#sTokIn").textContent = JOB.tokens_in.toLocaleString();
+  $("#sTokOut").textContent = JOB.tokens_out.toLocaleString();
+  $("#sCost").textContent = `$${(JOB.cost_usd || 0).toFixed(2)}`;
+  $("#sExport").textContent = JSON.stringify(JOB, null, 2);
+  const art = JOB.events.find((e) => e.data && e.data.diff);
+  $("#artCard").innerHTML = diffBlock(art.data.diff);
+
+  // stepper — “∗ all” first (borrowed from proposal B), then the phases
+  $("#stepper").innerHTML =
+    `<li class="step all" id="step-all" onclick="selectPhase('all')" title="show every event, in order">
+      <span class="node" style="background:var(--t5)"></span>
+      <span class="n">∗</span>
+      <span class="l">all<span class="step-dot" style="background:var(--t4);opacity:.7"></span></span>
+      <span class="c">${JOB.events.length}</span>
+    </li>` +
+    PHASES.map((p) =>
+      `<li class="step" id="step-${p.id}" onclick="selectPhase('${p.id}')">
+        <span class="node" style="background:${p.id === 'blocker' ? 'var(--rose)' : 'var(--t5)'}"></span>
+        <span class="n">${p.n}</span>
+        <span class="l">${esc(p.label)}<span class="step-dot" style="background:${TONE[p.tone].c};opacity:.7"></span></span>
+        <span class="c">${p.seqs.length}</span>
+      </li>`
+    ).join("");
+
+  let selected = "decision"; // open on the most informative phase
+  const ALL = { // synthetic phase — proposal B's "all" option
+    id: "all", n: "∗", label: "all", tone: "sky",
+    seqs: JOB.events.map((e) => e.seq),
+    summary: "Every event in the job, in order — with phase markers. Use the phases on the left to drill into one.",
+  };
+  function currentPhase() { return selected === "all" ? ALL : (PHASES.find((p) => p.id === selected) || PHASES[0]); }
+
+  function selectPhase(id) {
+    selected = id;
+    renderInspector();
+    document.querySelectorAll(".step").forEach((s) => s.classList.toggle("on", s.id === "step-" + id));
+    if (window.innerWidth < 920) $("#inspector").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function renderInspector() {
+    const p = currentPhase();
+    const isAll = p.id === "all";
+    const evs = phaseEvents(p);
+    const arts = phaseArtifacts(p);
+    const idx = PHASES.indexOf(p);
+    const prev = PHASES[idx - 1], next = PHASES[idx + 1];
+    window.__PHASE_JSON = JSON.stringify(evs, null, 2);
+    window.__PHASE_MD = phaseMarkdown(p);
+    // event area: single phase → plain cards; “all” → one stream with phase markers
+    let eventsHtml;
+    if (isAll) {
+      let lastPhase = null;
+      eventsHtml = evs.map((e) => {
+        const ph = PHASES.find((x) => x.seqs.includes(e.seq));
+        let marker = "";
+        if (ph && ph.id !== lastPhase) {
+          lastPhase = ph.id;
+          marker = `<div class="phase-divider"><span class="step-dot" style="background:${TONE[ph.tone].c}"></span><span class="pd-n">${ph.n}</span>${esc(ph.label)}</div>`;
+        }
+        return marker + evCard(e, { showDiff: false });
+      }).join("");
+    } else {
+      eventsHtml = evs.map((e) => evCard(e, { showDiff: false })).join("");
+    }
+    $("#inspector").innerHTML =
+      `<div class="card insp-card">
+        <div class="toneband" style="background:${TONE[p.tone].c}"></div>
+        <div class="insp-head">
+          <span class="mono small muted">${p.n}</span>
+          <h2>${esc(p.label)}</h2>
+          <span class="chip">${evs.length} event${evs.length > 1 ? "s" : ""} · ${evs.map((e) => "#" + e.seq).join(" ")}</span>
+          ${arts.length ? `<span class="chip" style="color:var(--amber);border-color:rgba(251,191,36,.3)"><span class="ic">▣</span> artifact</span>` : ""}
+          <span class="spacer"></span>
+        </div>
+        <p class="insp-summary">${esc(p.summary)}</p>
+        <div class="insp-events">
+          ${eventsHtml}
+          ${arts.map((a) => diffBlock(a.data.diff)).join("")}
+        </div>
+        <div class="insp-actions">
+          <button class="btn sm" onclick="copyText(this, window.__PHASE_MD)">${isAll ? "copy all as markdown" : "copy phase as markdown"}</button>
+          <button class="btn sm ghost" onclick="copyText(this, window.__PHASE_JSON)">${isAll ? "copy all events (JSON)" : "copy phase events (JSON)"}</button>
+        </div>
+        ${isAll ? "" : `
+        <div class="nav-row">
+          <button class="btn sm" onclick="selectPhase('all')">∗ all</button>
+          ${prev ? `<button class="btn sm" onclick="selectPhase('${prev.id}')">← ${esc(prev.label)}</button>` : `<span></span>`}
+          ${next ? `<button class="btn sm" onclick="selectPhase('${next.id}')">${esc(next.label)} →</button>` : ""}
+        </div>`}
+      </div>`;
+  }
+  selectPhase(selected);
+</script>
+</body>
+</html>

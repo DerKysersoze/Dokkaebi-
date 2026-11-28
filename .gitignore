@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Local databases & env
+*.db
+*.db-journal
+.env
+mcp-host.env
+scratch-build.log
+scratch-build-err.log
+
+# Node (dashboard phase)
+node_modules/
+.next/
+out/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Runtime logs & stray artifacts (never commit — may contain tokens/credentials)
+*.log
+nul
+tsconfig.tsbuildinfo
+
+# UI test harness token cache (live raw keys — never commit)
+tests/ui/.token-cache/

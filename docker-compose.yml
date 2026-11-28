@@ -1,0 +1,54 @@
+name: dokkaebi
+
+# Local-first deployment. The same image + env runs on a VM, AWS, or GCP —
+# only the database URL and credentials change.
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: dokkaebi
+      POSTGRES_PASSWORD: dokkaebi
+      POSTGRES_DB: dokkaebi
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dokkaebi"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      DOKKAEBI_DATABASE_URL: postgresql+psycopg://dokkaebi:dokkaebi@db:5432/dokkaebi
+    command: sh -c "alembic upgrade head && uvicorn server.main:app --host 0.0.0.0 --port 8100"
+    ports:
+      - "8100:8100"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    build: .
+    environment:
+      DOKKAEBI_DATABASE_URL: postgresql+psycopg://dokkaebi:dokkaebi@db:5432/dokkaebi
+      # DOKKAEBI_DIGEST_CHAIN=openai:gpt-4o-mini,anthropic:claude-haiku-3-5,ollama:llama3.2:3b
+    command: python -m worker
+    depends_on:
+      db:
+        condition: service_healthy
+
+  mcp:
+    build: .
+    environment:
+      DOKKAEBI_DATABASE_URL: postgresql+psycopg://dokkaebi:dokkaebi@db:5432/dokkaebi
+    command: python -m dokkaebi_mcp http
+    ports:
+      - "8101:8101"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  dbdata:

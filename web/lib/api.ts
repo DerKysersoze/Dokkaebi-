@@ -1,0 +1,476 @@
+const API = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8100";
+
+// ---- types (mirrors core/service.py views) ----
+export type Ev = { seq: number; type: string; text: string; data: any; at: string };
+export type CodeChange = {
+  id: string; job_id: string; title: string; diff: string; diff_truncated: boolean;
+  status: string; comments: { user: string; text: string; at: string }[]; created_at: string;
+};
+export type Job = {
+  id: string; task: string; status: string; progress: number; repo: string; branch: string;
+  user: string; agent: { id: string; name: string; provider: string; model: string };
+  headline: string | null; digest_model: string | null; last_event: Ev | null;
+  code_change: CodeChange | null; tokens_in: number; tokens_out: number; cost_usd: number;
+  created_at: string; updated_at: string; finished_at: string | null;
+  // workflow-aware card (docs/workflow-job-cards.md; core/workflows.py)
+  work_type: string | null;
+  fingerprint: { kind: string; n: number }[];
+  facts: { key: string; value: string }[];
+  outcome: string | null;
+  progress_label: string | null;
+  handoff_count: number;
+  // project folders (docs/project-folders.md): container for the left rail
+  project: string | null; // explicit assignment, if any
+  folder: string; // resolved container — never re-resolve client-side
+  source?: "live" | "imported"; // P3 provenance (docs/md-worklog-format.md) — MD work-log import vs live reporting
+  copied_from?: string | null; // swarm v2: delivery snapshot — copied from this mutual-swarm at delivery (dashed ⇌ border)
+};
+export type JobDetail = Job & { events: Ev[]; handoff_versions: number[] };
+export type Context = {
+  job: Job; resume_instructions: string; context_md: string | null; diff: string | null;
+  diff_truncated: boolean; snapshot_version: number; last_events: Ev[];
+  code_change: CodeChange | null; handoff_chain: { version: number; created_by: string; at: string }[];
+};
+export type SearchRow = {
+  event: Ev; job_id: string; job_task: string; job_status: string;
+  agent: string; provider: string; model: string; user: string;
+  match?: "text" | "semantic"; score?: number | null;
+};
+export type AskSource = { job_id: string; user: string; agent: string; seq: number; text: string };
+export type AskResult = { answer: string; model: string; sources: AskSource[] };
+export type Me = {
+  username: string;
+  user_id: string;
+  is_admin: boolean; // admin tier (docs/mockups/admin-area/README.md) — deployment settings writes
+  must_change_password?: boolean; // bootstrapped admin until first change (docs/mockups/invite-codes/README.md)
+  viewing_as?: { viewer_username: string } | null; // view-as session (docs/mockups/admin-users/README.md) — banner + exit
+  agents: { id: string; name: string; provider: string; model: string }[];
+};
+// Admin user-admin section (docs/mockups/admin-users/README.md).
+export type AdminUserView = {
+  id: string;
+  username: string;
+  is_admin: boolean;
+  has_password: boolean; // false = legacy token-only account (a reset sets its first password)
+  must_change_password: boolean;
+  created_at: string | null;
+};
+export type ResetOtpTicket = { // raw OTP shown EXACTLY ONCE at mint
+  id: string;
+  username: string;
+  otp: string;
+  expires_at: string;
+  kill_live_tokens: boolean;
+};
+export type ViewAsTicket = { // raw view-as token shown EXACTLY ONCE at mint (2 h, read-only)
+  username: string;
+  token: string;
+  expires_at: string;
+};
+// One-time invite code, as listed for admins (raw codes are shown only once, at mint).
+export type InviteCodeView = {
+  id: string;
+  created_at: string | null;
+  expires_at: string | null;
+  used_at: string | null;
+  used_by: string | null; // username of the registrant, when used
+  created_by_id: string;
+  status: "active" | "used" | "expired";
+};
+// One settings row, either tier (core/settings.py views): effective value + provenance.
+export type SettingRow = {
+  key: string;
+  value: boolean | number | string;
+  source: "env" | "saved";
+  default: boolean | number | string;
+};
+export type TokenView = {
+  id: string;
+  created_at: string;
+  last_used_at: string | null;
+  subject: string; // "user:<username>" | "agent:<agent_name>" — who it was issued to
+  agent_name: string | null;
+  expires_at: string | null; // null = legacy long-lived (pre-TTL rows)
+};
+export type AgentCredentialView = {
+  agent_id: string;
+  agent_name: string;
+  has_credential: boolean;
+  credential_name: string | null;
+  credential_created_at: string | null;
+  credential_last_used_at: string | null;
+};
+export type Overview = {
+  db_backend: string;
+  counts: { users_total: number; agents: number; jobs: number; sessions_visible: number };
+  worker_queue: { pending: number; failed: number };
+  api_version: string;
+  live_ws_clients: number;
+};
+export type MCPSession = {
+  id: string; client_name: string; client_version: string; protocol_version: string;
+  transport: string; started_at: string; ended_at: string | null; last_activity_at: string;
+  tool_calls: number; errors: number; first_job_id: string | null;
+  // Admin console (docs/mockups/admin-area/README.md): connections live there now
+  hidden: boolean;
+  orphan: boolean;
+  folder: string;
+};
+// P1 call log — observed MCP messages per connection, recorded server-side with no agent cooperation.
+export type MCPSessionCall = {
+  id: number; method: string; tool_name: string | null; args_digest: string | null;
+  is_error: boolean; duration_ms: number; created_at: string | null;
+};
+// ---- Project-Swarm (docs/project-swarm.md) — metadata layer over the folder string ----
+export type ProjectLevel = "short" | "medium" | "detailed" | "ludicrous";
+export type ProjectWindow = "1h" | "1d" | "1w" | "1q";
+// ---- Swarm v2 (docs/swarm-v2.md) — container kind, board state, shared links ----
+export type ProjectKind = "project" | "mutual";
+/** One job as listed inside a circle's full view (core/projects.py project_view). */
+export type CircleJob = {
+  job_id: string;
+  task: string;
+  status: string;
+  work_type: string | null;
+  home: string | null; // circle the job lives in (project | mutual bucket | null=unsorted)
+  shared_with: string[]; // project names using this job (set while home is a mutual bucket)
+  updated_at: string;
+};
+/** kind + board state — present on the slim list row AND the full view. */
+export type ProjectBoard = {
+  kind: ProjectKind;
+  archived: boolean;
+  archived_by: string | null;
+  archived_at: string | null;
+  delivered: boolean;
+  delivered_by: string | null;
+  delivered_at: string | null;
+  merged_into: string | null; // set when the circle reached archived via a merge (audit; survives unarchive)
+};
+/** Accountability tail — only on the full view (GET /projects/{name}). */
+export type ProjectAudit = {
+  undelivered_by: string | null;
+  undelivered_at: string | null;
+  undelivered_reason: string | null;
+  merged_at: string | null;
+  merged_by: string | null;
+};
+export type Member = {
+  username: string;
+  role: "owner" | "member";
+  granted_by?: string; // present in the full member view; omitted in the slim (folder/list) shape
+  granted_at: string;
+};
+export type GoalHistoryEntry = { text: string | null; set_by: string; set_at: string }; // text=null → goal was cleared
+export type ProjectMeta = {
+  goal: string | null;
+  goal_set_by: string | null;
+  goal_set_at: string | null;
+  work_type_allow: string[] | null; // null = all work types accepted (soft filter — mismatch flags, never blocks)
+  members: Member[];
+};
+export type ProjectListItem = ProjectMeta & ProjectBoard & {
+  name: string;
+  job_count: number;
+  shared_in_count: number;
+  summary_count: number;
+  created_at: string;
+  updated_at: string;
+};
+export type ProjectSummaryMeta = {
+  id: string; level: ProjectLevel; window: ProjectWindow; model: string;
+  job_count: number; event_count: number; created_by: string; created_at: string;
+};
+export type ProjectSummary = ProjectSummaryMeta & { markdown: string };
+export type Project = ProjectMeta & ProjectBoard & ProjectAudit & {
+  name: string;
+  goal_history: GoalHistoryEntry[];
+  jobs: CircleJob[]; // members + shared-in (bucket jobs this project uses) + delivery snapshots
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  summary_count: number;
+  latest_summary: ProjectSummaryMeta | null;
+};
+// The rail is jobs-only — sessions show as board cards (ChatSessions) + the Admin console.
+// `project` is present only when a projects row exists (docs/project-swarm.md §3.1).
+export type Folder = { name: string; jobs: number; active_jobs: number; project?: ProjectMeta };
+
+// ---- SQL browser (/sql) — read-only, admin-gated (core/sqlbrowser.py) ----
+export type SqlColumn = { name: string; type: string; nullable: boolean };
+export type SqlTable = { name: string; rows: number; columns: SqlColumn[] };
+export type SqlTableDetail = {
+  table: string;
+  columns: SqlColumn[];
+  rows: Record<string, any>[];
+  total: number;
+  limit: number;
+  offset: number;
+  truncated: boolean;
+};
+export type SqlQueryResult = {
+  columns: string[];
+  rows: Record<string, any>[];
+  rowcount: number;
+  truncated: boolean;
+  duration_ms: number;
+};
+
+// ---- token ----
+export function token(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem("dokkaebi_token");
+}
+export function setToken(t: string | null) {
+  if (t) localStorage.setItem("dokkaebi_token", t);
+  else localStorage.removeItem("dokkaebi_token");
+  if (typeof window !== "undefined") location.reload();
+}
+
+// ---- view-as session (docs/mockups/admin-users/README.md) ----
+// The admin's own token is backed up exactly once (the FIRST enter wins), then
+// the view-as token becomes the active credential. "Exit" restores the backup
+// and reloads. Refreshing while viewing keeps view-as (the backup survives in
+// localStorage) — the banner's Exit is always available.
+const VIEWAS_BACKUP = "dokkaebi_viewas_backup";
+export function inViewAs(): boolean {
+  return typeof window !== "undefined" && !!localStorage.getItem(VIEWAS_BACKUP);
+}
+export function enterViewAs(t: string, target: string | null = null) {
+  if (!localStorage.getItem(VIEWAS_BACKUP)) localStorage.setItem(VIEWAS_BACKUP, token() || "");
+  localStorage.setItem("dokkaebi_token", t);
+  if (target && typeof window !== "undefined") location.href = target; // e.g. the board
+  else location.reload();
+}
+export function exitViewAs() {
+  const backup = localStorage.getItem(VIEWAS_BACKUP) || "";
+  localStorage.removeItem(VIEWAS_BACKUP);
+  setToken(backup || null); // restore the admin token (reload), or log out if there was none
+}
+
+// ---- request ----
+// NOTE: no client-side datetime normalization — the API serializes datetimes as ISO 8601
+// (FastAPI jsonable_encoder) and every importer writes isoformat() strings; a recursive walk here
+// used to rewrite SQLite's space-separated format, but nothing in the tree produces it anymore.
+async function req<T>(path: string, opts: RequestInit = {}, auth = true): Promise<T> {
+  const r = await fetch(API + path, {
+    ...opts,
+    headers: {
+      "content-type": "application/json",
+      ...(auth ? { "X-Dokkaebi-Token": token() || "" } : {}),
+      ...(opts.headers || {}),
+    },
+  });
+  if (r.status === 401 && auth) {
+    // token is dead (reissued/expired) — drop it and let the UI bounce to login
+    if (typeof window !== "undefined") localStorage.removeItem("dokkaebi_token");
+    const e: any = new Error("session expired — please log in again");
+    e.auth = true;
+    throw e;
+  }
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  if (r.status === 204) return undefined as T; // No Content (e.g. DELETE member) — no body to parse
+  return (await r.json()) as T;
+}
+
+export const api = {
+  me: () => req<Me>("/api/v1/users/me"),
+  // ---- invite-code auth (docs/mockups/invite-codes/README.md) ----
+  // login: 401 uniform · 403 "password change required" (no token) · 409 while a valid token exists
+  login: (username: string, password: string) =>
+    req<{ username: string; token: string }>(
+      "/api/v1/login",
+      { method: "POST", body: JSON.stringify({ username, password }) },
+      false,
+    ),
+  register: (username: string, password: string, inviteCode: string) =>
+    req<{ username: string; user_id: string; token: string }>(
+      "/api/v1/register",
+      { method: "POST", body: JSON.stringify({ username, password, invite_code: inviteCode }) },
+      false,
+    ),
+  changePassword: (username: string, currentPassword: string, newPassword: string) =>
+    req<{ changed: boolean }>(
+      "/api/v1/change-password",
+      { method: "POST", body: JSON.stringify({ username, current_password: currentPassword, new_password: newPassword }) },
+      false,
+    ),
+  invites: () => req<{ invites: InviteCodeView[] }>("/api/v1/invites"),
+  createInvite: () => req<{ id: string; code: string; expires_at: string }>("/api/v1/invites", { method: "POST" }),
+  revokeInvite: (id: string) => req<{ revoked: boolean }>(`/api/v1/invites/${id}`, { method: "DELETE" }),
+  // ---- admin user-admin section (docs/mockups/admin-users/README.md) ----
+  adminUsers: () => req<{ users: AdminUserView[] }>("/api/v1/admin/users"),
+  // one-time OTP, shown once; killLiveTokens toggle stored on the code (default true)
+  createResetOtp: (userId: string, killLiveTokens: boolean) => req<ResetOtpTicket>(`/api/v1/admin/users/${userId}/password-reset`, { method: "POST", body: JSON.stringify({ kill_live_tokens: killLiveTokens }) }),
+  // read-only view-as token (2 h), shown once
+  createViewAs: (userId: string) => req<ViewAsTicket>(`/api/v1/admin/users/${userId}/view-as`, { method: "POST" }),
+  adminUserSettings: (userId: string) => req<{ username: string; settings: SettingRow[] }>(`/api/v1/admin/users/${userId}/settings`),
+  adminUserCredentials: (userId: string) => req<{ username: string; credentials: AgentCredentialView[] }>(`/api/v1/admin/users/${userId}/credentials`),
+  revokeAdminUserCredential: (userId: string, agentId: string) => req<{ ok: boolean }>(`/api/v1/admin/users/${userId}/agents/${agentId}/credentials`, { method: "DELETE" }),
+  // login-screen redemption (public — the OTP goes in the password field)
+  resetPassword: (username: string, otp: string, newPassword: string) =>
+    req<{ changed: boolean }>(
+      "/api/v1/reset-password",
+      { method: "POST", body: JSON.stringify({ username, otp, new_password: newPassword }) },
+      false,
+    ),
+  jobs: (params = "") => req<{ jobs: Job[] }>(`/api/v1/jobs?limit=100${params}`),
+  job: (id: string) => req<JobDetail>(`/api/v1/jobs/${id}?limit=500`),
+  folders: () => req<{ folders: Folder[] }>("/api/v1/folders"),
+  moveJob: (id: string, project: string) =>
+    req<{ id: string; project: string | null; folder: string }>(`/api/v1/jobs/${id}/move`, {
+      method: "POST",
+      body: JSON.stringify({ project }),
+    }),
+  // Human close path (orphaned / long-running jobs): same service as MCP job_complete / job_fail
+  // (core/jobs.py complete_job / fail_job). summary_note / reason optional; closed jobs are
+  // irreversible (409 on further work).
+  completeJob: (id: string, summaryNote = "") =>
+    req<{ status: string }>(`/api/v1/jobs/${id}/complete`, {
+      method: "POST",
+      body: JSON.stringify({ summary_note: summaryNote }),
+    }),
+  failJob: (id: string, reason = "") =>
+    req<{ status: string }>(`/api/v1/jobs/${id}/fail`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+
+  // ---- Project-Swarm (docs/project-swarm.md) — human-only: goals, sharing, reports ----
+  // The canvas unions folders (jobs-derived) with projects (metadata): a 0-job project
+  // exists before work is assigned, so it is invisible via /folders and must come from here.
+  listProjects: () => req<{ projects: ProjectListItem[] }>("/api/v1/projects"),
+  // kind: "project" (goal required) | "mutual" (goal rejected). Q5: replace, never clear.
+  createProject: (payload: { name: string; kind?: ProjectKind; goal?: string; work_type_allow?: string[] | null }) =>
+    req<Project>("/api/v1/projects", { method: "POST", body: JSON.stringify(payload) }),
+  projectDetail: (name: string) => req<Project>(`/api/v1/projects/${encodeURIComponent(name)}`),
+  // PATCH semantics: only the keys present in the payload change (model_fields_set);
+  // goal:"" clears the goal; work_type_allow:null resets to all types;
+  // name renames the circle (cascades jobs.project + merged_into; audit in rename_history).
+  patchProject: (name: string, payload: { name?: string; goal?: string; work_type_allow?: string[] | null }) =>
+    req<Project>(`/api/v1/projects/${encodeURIComponent(name)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  addMember: (name: string, username: string) =>
+    req<Member>(`/api/v1/projects/${encodeURIComponent(name)}/members`, {
+      method: "POST",
+      body: JSON.stringify({ username }),
+    }),
+  removeMember: (name: string, username: string) =>
+    req<void>(`/api/v1/projects/${encodeURIComponent(name)}/members/${encodeURIComponent(username)}`, {
+      method: "DELETE",
+    }),
+  // R1c/Q7: preset window OR a custom range (from/to ISO). Both sent -> custom wins.
+  summarize: (name: string, level: ProjectLevel, window?: ProjectWindow, range?: { from?: string | null; to?: string | null }) =>
+    req<ProjectSummary>(`/api/v1/projects/${encodeURIComponent(name)}/summarize`, {
+      method: "POST",
+      body: JSON.stringify({
+        level,
+        ...(window ? { window } : {}),
+        ...(range?.from ? { range_from: range.from } : {}),
+        ...(range?.to ? { range_to: range.to } : {}),
+      }),
+    }),
+  summaries: (name: string, limit = 20) =>
+    req<{ summaries: ProjectSummaryMeta[] }>(`/api/v1/projects/${encodeURIComponent(name)}/summaries?limit=${limit}`),
+  summaryGet: (name: string, id: string) =>
+    req<ProjectSummary>(`/api/v1/projects/${encodeURIComponent(name)}/summaries/${id}`),
+
+  // ---- Swarm v2 (docs/swarm-v2.md) — board state, shared links, hard delete ----
+  // Archive a circle (active -> archived); optional merged_into records a merge
+  // into a same-kind active target (project->project, mutual->mutual; Q2).
+  archiveProject: (name: string, merged_into?: string | null) =>
+    req<Project>(`/api/v1/projects/${encodeURIComponent(name)}/archive`, {
+      method: "POST",
+      body: JSON.stringify(merged_into ? { merged_into } : {}),
+    }),
+  unarchiveProject: (name: string) =>
+    req<Project>(`/api/v1/projects/${encodeURIComponent(name)}/unarchive`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  // Human-only: projects only. Shared bucket jobs are COPIED IN as a snapshot;
+  // originals stay in their buckets. Delivered = locked (no moves in, no job create).
+  deliverProject: (name: string) =>
+    req<Project>(`/api/v1/projects/${encodeURIComponent(name)}/deliver`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  // Human-only: a REASON (>=5 chars) is required and recorded with who/when.
+  // Reverts the delivery snapshot (copies removed, originals' links re-established).
+  restoreProject: (name: string, reason: string) =>
+    req<Project>(`/api/v1/projects/${encodeURIComponent(name)}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  // HARD DELETE (archived state is the safety gate — 409 otherwise). Work is kept:
+  // job cards return to the unsorted tray; shared links + archived reports removed.
+  deleteProject: (name: string) =>
+    req<{ deleted: string }>(`/api/v1/projects/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  // Shared links (R3/Q1): job home must be a mutual bucket, target must be
+  // kind=project, delivered targets locked (409). Idempotent. 204 unlink (404 none).
+  linkJob: (jobId: string, name: string) =>
+    req<{ job_id: string; project: string; linked_by: string; linked_at: string }>(
+      `/api/v1/jobs/${jobId}/links/${encodeURIComponent(name)}`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
+  unlinkJob: (jobId: string, name: string) =>
+    req<void>(`/api/v1/jobs/${jobId}/links/${encodeURIComponent(name)}`, { method: "DELETE" }),
+
+  context: (id: string) => req<Context>(`/api/v1/jobs/${id}/context?last_events=100`),
+  review: (changeId: string, action: string, comment: string) =>
+    req<{ status: string }>(`/api/v1/code/${changeId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action, comment }),
+    }),
+  sessions: (limit = 25) => req<{ sessions: MCPSession[] }>(`/api/v1/sessions?limit=${limit}`),
+  sessionCalls: (id: string, limit = 100) =>
+    req<{ calls: MCPSessionCall[] }>(`/api/v1/sessions/${id}/calls?limit=${limit}`),
+
+  // ---- Admin console (docs/mockups/admin-area/README.md; server/main.py) ----
+  adminSessions: (params = "") => req<{ sessions: MCPSession[] }>(`/api/v1/admin/sessions${params}`),
+  setSessionHidden: (id: string, hidden: boolean) =>
+    req<MCPSession>(`/api/v1/admin/sessions/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ hidden }),
+    }),
+  overview: () => req<Overview>("/api/v1/admin/overview"),
+
+  // two-tier settings — `null` resets a key to its env default (row deleted)
+  mySettings: () => req<{ settings: SettingRow[] }>("/api/v1/settings"),
+  putMySettings: (payload: Record<string, boolean | number | string | null>) =>
+    req<{ settings: SettingRow[] }>("/api/v1/settings", { method: "PUT", body: JSON.stringify(payload) }),
+  adminSettings: () => req<{ settings: SettingRow[] }>("/api/v1/admin/settings"),
+  putAdminSettings: (payload: Record<string, boolean | number | string | null>) =>
+    req<{ settings: SettingRow[] }>("/api/v1/admin/settings", { method: "PUT", body: JSON.stringify(payload) }),
+
+  // ---- SQL browser (/sql) — read-only, admin-gated ----
+  sqlTables: () => req<{ tables: SqlTable[] }>("/api/v1/sql/tables"),
+  sqlTable: (name: string, limit = 50, offset = 0) =>
+    req<SqlTableDetail>(`/api/v1/sql/tables/${encodeURIComponent(name)}?limit=${limit}&offset=${offset}`),
+  sqlQuery: (sql: string, limit = 100) =>
+    req<SqlQueryResult>("/api/v1/sql/query", {
+      method: "POST",
+      body: JSON.stringify({ sql, limit }),
+    }),
+
+  // PATs — keys are stored hashed; the raw value is returned exactly once on issue
+  tokens: () => req<{ tokens: TokenView[] }>("/api/v1/tokens"),
+  issueToken: () => req<{ token: string }>("/api/v1/tokens", { method: "POST" }),
+  revokeToken: (id: string) => req<{ ok: boolean }>(`/api/v1/tokens/${id}`, { method: "DELETE" }),
+  search: (query: string) =>
+    req<{ results: SearchRow[] }>("/api/v1/search", {
+      method: "POST",
+      body: JSON.stringify({ query, limit: 20 }),
+    }),
+  query: (question: string) =>
+    req<AskResult>("/api/v1/query", {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    }),
+};
+
+export function wsUrl(): string {
+  return API.replace(/^http/, "ws") + "/ws?token=" + encodeURIComponent(token() || "");
+}

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dokkaebi · card variant C — editorial (outcome-first)</title>
+<link rel="stylesheet" href="shared.css" />
+<style>
+  /* Variant C · "Editorial" — the produced result is the headline.
+     Type badge as a tab, outcome in a tone-tinted panel, facts as key/value
+     rows (long values stay legible), shape strip closing the card. */
+  .card-c {
+    display: flex; flex-direction: column; gap: 10px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 16px 18px;
+  }
+  .card-c:hover { background: rgba(24, 24, 27, 0.85); }
+
+  .c-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .wf-tab {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.02em; padding: 3px 10px; border-radius: 7px; white-space: nowrap;
+  }
+  .wf-tab em { font-style: normal; opacity: 0.9; }
+  .c-headright { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--t5); white-space: nowrap; }
+
+  .c-task { margin: -2px 0 0; color: var(--t1); font-size: 15px; font-weight: 600; line-height: 1.4;
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  /* outcome panel — tone-tinted, the "what it produced" moment */
+  .c-outcome { display: flex; gap: 10px; align-items: baseline; padding: 9px 12px; border-radius: 8px;
+               font-size: 13px; line-height: 1.5; color: var(--t2); }
+  .c-outcome .ic { flex: none; font-size: 14px; transform: translateY(1px); }
+
+  /* facts as key/value rows — long values stay readable */
+  .c-facts { display: flex; flex-direction: column; gap: 3.5px; }
+  .c-fact { display: grid; grid-template-columns: minmax(70px, 120px) 1fr; gap: 8px; align-items: baseline; font-size: 12px; }
+  .c-fact b { color: var(--t4); font-weight: 500; text-align: right; font-family: var(--mono); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-fact span.v { color: var(--t3); min-width: 0; overflow-wrap: anywhere; }
+
+  /* shape strip closing the card — slim labeled segments */
+  .c-strip { display: flex; gap: 3px; overflow-x: auto; scrollbar-width: thin; margin-top: auto; padding-top: 2px; }
+  .c-seg { flex: none; min-width: 0; display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 7px;
+           border-radius: 5px; background: var(--tone-fill, rgba(39,39,42,.4)); }
+  .c-seg i { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--tone-dot); }
+  .c-seg span { font-family: var(--mono); font-size: 9.5px; line-height: 1; color: var(--tone-text); white-space: nowrap; }
+
+  .dk-bar { height: 4px; border-radius: 2px; background: #27272a; overflow: hidden; width: 100%; }
+  .dk-bar i { display: block; height: 100%; border-radius: 2px; background: var(--t4); }
+  .dk-bar.live i { background: var(--em); }
+  .c-barrow { display: flex; align-items: center; gap: 8px; }
+  .c-barrow .lab { font-family: var(--mono); font-size: 10.5px; color: var(--t3); white-space: nowrap; }
+
+  .c-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11px; color: var(--t4); }
+  .flag-blockers { color: var(--rose); }
+  .handoff-chip  { color: rgba(125, 211, 252, 0.8); }
+</style>
+</head>
+<body>
+<div class="topbar"><div class="topbar-in">
+  <a class="back" href="README.md">← job-card mockups</a>
+  <span class="prop-tag c">C · editorial</span>
+  <span style="font-size:12px;color:var(--t3)">outcome-first — the result reads as the headline, facts as key/value rows</span>
+  <span class="top-note" id="databadge"></span>
+</div></div>
+
+<div class="wrap">
+  <div class="pagehead">
+    <h1>Variant C · Editorial</h1>
+    <span class="sub">for review/management contexts — “what did this produce?” is answered before anything else</span>
+  </div>
+
+  <div class="vnav">
+    <a href="variant-a-shipped.html">A · shipped — balanced</a>
+    <a href="variant-b-rail.html">B · rail — dense</a>
+    <a href="variant-c-editorial.html" style="border-color:var(--border-mid);color:var(--t1)">C · editorial (this)</a>
+  </div>
+
+  <div class="board-grid" id="grid"></div>
+
+  <p class="footnote">
+    Same real data as A and B. The tone-tinted panel follows each workflow’s own accent — debug reads rose, research sky, writing amber, data violet.
+  </p>
+</div>
+
+<script src="shared.js"></script>
+<script>
+(function () {
+  const KIND_LABEL = { intake:"intake", work:"work", note:"note", blocker:"blocker", decision:"decide", handoff:"handoff", artifacts:"artifacts", system:"system", result:"result" };
+  const TONE = { intake:"zinc", work:"em", note:"zinc", blocker:"rose", decision:"sky", handoff:"sky", artifacts:"amber", system:"zinc", result:"em" };
+  const M = { code:["Code","</>","em"], debug:["Debug","⌗","rose"], research:["Research","⌕","sky"], writing:["Writing","¶","amber"], data:["Data","▦","violet"], ops:["Ops","⚙","amber"], review:["Review","✓","sky"], support:["Support","✉","zinc"], planning:["Planning","◈","zinc"] };
+
+  // tone-tinted panel per workflow (inline to keep the scanner honest)
+  const PANEL = {
+    em:     ["rgba(16,185,129,.09)",  "rgba(16,185,129,.55)",   "#34d399"],
+    rose:   ["rgba(244,63,94,.08)",   "rgba(244,63,94,.55)",    "#fb7185"],
+    sky:    ["rgba(56,189,248,.08)",  "rgba(56,189,248,.55)",   "#38bdf8"],
+    amber:  ["rgba(251,191,36,.07)",  "rgba(251,191,36,.55)",   "#fbbf24"],
+    violet: ["rgba(167,139,250,.08)", "rgba(167,139,250,.55)",  "#a78bfa"],
+    zinc:   ["rgba(63,63,70,.30)",    "rgba(82,82,91,.6)",      "#a1a1aa"]
+  };
+
+  function wfOf(type) { return M[type || "custom"] || ["Custom", "•", "zinc"]; }
+
+  function stripC(fp, status) {
+    if (!fp || !fp.length) return "";
+    const segs = fp.map((e) => {
+      const tone = e.kind === "result" ? (status === "failed" ? "rose" : "em") : (TONE[e.kind] || "zinc");
+      return `<span class="c-seg tone-${tone}" title="${KIND_LABEL[e.kind] || e.kind} — ${e.n} event(s)"><i></i><span>${KIND_LABEL[e.kind] || dkEscape(e.kind)} ${e.n}</span></span>`;
+    }).join("");
+    return `<div class="c-strip" title="the shape of this job’s workflow">${segs}</div>`;
+  }
+
+  function barC(j) {
+    const live = j.status === "active" || j.status === "handoff";
+    const w = Math.max(2, Number(j.progress) || 0);
+    if (j.progress_label) return `<div class="c-barrow"><div class="dk-bar${live ? " live" : ""}"><i style="width:${w}%"></i></div><span class="lab">${dkEscape(j.progress_label)}</span></div>`;
+    return `<div class="dk-bar${live ? " live" : ""}"><i style="width:${w}%"></i></div>`;
+  }
+
+  function cardC(j) {
+    const st = j.status || "paused";
+    const [label, icon, tone] = wfOf(j.work_type);
+    const blockers = (j.fingerprint || []).filter((e) => e.kind === "blocker").reduce((a, e) => a + (e.n || 0), 0);
+    const line = j.outcome || j.headline;
+    const [pBg, pBorder, pText] = PANEL[tone];
+
+    const head = `<div class="c-head">
+      <span class="wf-tab" style="background:${pBg};border:1px solid ${pBorder};color:${pText}" title="kind of work: ${label}"><em>${icon}</em> ${dkEscape(label)}</span>
+      <span class="c-headright"><span class="st-${st}">${st}</span><span>·</span><span>${dkAgo(j.updated_at)}</span></span>
+    </div>`;
+
+    const task = `<h3 class="c-task" title="${dkEscape(j.task)}">${dkEscape(j.task)}</h3>`;
+
+    let outcome = "";
+    if (line) {
+      outcome = j.outcome
+        ? `<div class="c-outcome" style="background:${pBg};border-left:3px solid ${pBorder}"><span class="ic" style="color:${pText}">${icon}</span><span>${dkEscape(line)}</span></div>`
+        : `<div class="c-outcome" style="background:rgba(63,63,70,.25);border-left:3px solid rgba(82,82,91,.6)"><span class="ic" style="color:#a1a1aa">◈</span><span>${dkEscape(line)}</span></div>`;
+    }
+
+    const facts = (j.facts || []).length ? `<div class="c-facts">${j.facts.map((f) => `<div class="c-fact" title="${dkEscape(f.key)}: ${dkEscape(f.value)}"><b>${dkEscape(f.key)}</b><span class="v">${dkEscape(f.value)}</span></div>`).join("")}</div>` : "";
+
+    const who = `${j.agent.name} · <span style="color:#71717a">${dkEscape(j.agent.provider || "")}${j.agent.model ? " " + dkEscape(j.agent.model) : ""}</span>`;
+    const meta = `<div class="c-meta">
+      <span>${who}</span><span style="color:#3f3f46">·</span>
+      ${blockers > 0 ? `<span class="flag-blockers" title="${blockers} blocker(s)">⚑ ${blockers} blocker${blockers === 1 ? "" : "s"}</span>` : ""}
+      ${j.handoff_count > 0 ? `<span class="handoff-chip">⇄ ${j.handoff_count}</span>` : ""}
+      ${j.code_change ? `<span class="code-badge code-${j.code_change.status === "changes_requested" ? "changes" : j.code_change.status}">code · ${dkEscape(String(j.code_change.status).replace("_", " "))}</span>` : ""}
+      <span style="margin-left:auto;font-family:var(--mono)">$${(j.cost_usd || 0).toFixed(2)} · ${Math.max(1, Math.round((j.tokens_in + j.tokens_out) / 1000))}k tok</span>
+    </div>`;
+
+    return `<a class="card-c" href="#">${head}${task}${outcome}${facts}${stripC(j.fingerprint, st)}${barC(j)}${meta}</a>`;
+  }
+
+  const grid = document.getElementById("grid");
+  grid.innerHTML = (window.DK_JOBS || []).map(cardC).join("");
+  document.getElementById("databadge").textContent = `${(window.DK_JOBS || []).length} real jobs · exported ${dkAgo(window.DK_EXPORTED_AT)}`;
+})();
+</script>
+</body>
+</html>
