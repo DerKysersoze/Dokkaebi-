@@ -4,8 +4,11 @@
   <img src="Images/Logos/dokkaebi_02.png" alt="Dokkaebi logo" width="256">
 </p>
 
+## <p align="center">**NOTE: THIS IS EARLY PRE-RELEASE AND WILL HAVE ISSUES**</p>
+
 One MCP server. Every model. Every agent's work — visible at a glance and in
 detail, including code work that can be handed off and resumed.
+
 
 - **Agents**: Claude, OpenAI, or open-source models (Ollama / vLLM / LM Studio)
   connect via MCP or plain REST and report what they're doing.
