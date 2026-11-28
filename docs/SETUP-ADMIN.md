@@ -272,8 +272,15 @@ curl -X POST http://localhost:8100/api/v1/oauth/token \
 | **Deployment settings** | runtime overrides of the `DOKKAEBI_*` defaults (digest chain, TTLs, …) — saved overrides win for new work; env stays the source of defaults (12-factor) |
 | **Connections** | MCP sessions (client, times, call counts, first job) + call logs |
 
+![Admin console — status, tokens, invite codes, users, deployment settings on one scroll](screenshots/admin.png)
+
+*The admin console (`/admin`) — everything on one scroll: status, your own
+tokens (**+ new token** rotation, TTL), **invite codes** (mint / list / revoke),
+user administration (reset, view-as, credential oversight), and deployment
+settings overrides.*
+
 Plus, outside the console: **SQL browser** at `/sql` — admin-gated, read-only
-table browser + SELECT console ([sql-browser.md](sql-browser.md)).
+table browser + SELECT console.
 
 ---
 

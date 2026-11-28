@@ -56,6 +56,11 @@ Open the dashboard URL (e.g. `http://localhost:3000`):
 Once in, the **board** (top right: **swarm / board** toggle) is your main surface —
 [§6](#6-using-the-dashboard) and [§7](#7-project-bubbles--mutual-swarms).
 
+![Login screen — sign in, create account with an invite code, or paste a token](screenshots/login.png)
+
+*The login screen — **Sign in** (username + password), **Create account** (first time,
+with your admin's invite code), or paste an existing `dkb_…` token.*
+
 ---
 
 ## 3. Install the Dokkaebi skill (the MD)
@@ -198,6 +203,16 @@ Every MCP tool has a 1:1 REST endpoint — see the table in the
 - **MCP sessions strip** — which client connected, when, and what it produced.
 - **Swarm view** — project bubbles & mutual swarms (next section).
 
+![The at-a-glance board with live job cards](screenshots/board.png)
+
+*The board — one card per job: type, status, digest, agent + model, cost, last
+activity, and which client it came from. Live-updating via WebSocket.*
+
+![Job page — timeline, phases, code review, handoff](screenshots/job.png)
+
+*The job page — the full timeline (phases + events), deliverables & code review,
+and the handoff chain.*
+
 ---
 
 ## 6. Using the dashboard
@@ -218,6 +233,12 @@ Every MCP tool has a 1:1 REST endpoint — see the table in the
 
 The **swarm view** (top-right **swarm / board** toggle) is the project-level
 picture: a canvas of **bubbles**, each one a container of work. There are two kinds.
+
+![Swarm view — project bubbles and a mutual-swarm bucket on the canvas](screenshots/swarm.png)
+
+*The swarm canvas — project **bubbles** (circles), a **mutual-swarm** bucket
+(rounded violet box with `⇌`), the Unsorted tray on the left, and the
+Active / Delivered / Archived board switcher top-right.*
 
 ### 7.1 The two container types
 
@@ -257,6 +278,12 @@ several projects* (shared fixes, platform chores, ongoing maintenance) → mutua
   **`.md` / `.json` / print (→ PDF)**.
 - **Deep link** — `http://localhost:3000/?project=<name>` opens that bubble
   directly (used by report headers, marked ↗).
+
+![An opened project bubble — review cards fanned out around the hub with the details panel](screenshots/swarm-open.png)
+
+*An opened bubble — every job fanned out as a **review card** connected to the
+hub, with the **details panel** (goal, work types, time lens, jobs, reports)
+next to it. `Esc` restores the board.*
 
 ### 7.3 Mutual swarms — the sharing model
 
