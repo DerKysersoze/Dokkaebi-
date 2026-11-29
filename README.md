@@ -5,6 +5,7 @@
 </p>
 
 ## <p align="center">**NOTE: THIS IS EARLY PRE-RELEASE AND WILL HAVE ISSUES**</p>
+## <p align="center">**I do not recommend deploying outside of testing environments until 1.0 release**</p>
 
 One MCP server. Every model. Every agent's work — visible at a glance and in
 detail, including code work that can be handed off and resumed.
