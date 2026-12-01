@@ -26,5 +26,6 @@ Thumbs.db
 nul
 tsconfig.tsbuildinfo
 
-# UI test harness token cache (live raw keys — never commit)
-tests/ui/.token-cache/
+# Test suite (kept locally, not shipped in the public copy — also covers
+# tests/ui/.token-cache, which holds live raw keys and must never commit)
+tests/
