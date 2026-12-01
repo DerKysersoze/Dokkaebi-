@@ -106,7 +106,9 @@ def test_mcp_job_log_oversized_text_is_readable_tool_error(client, monkeypatch):
     from dokkaebi_mcp.tools import agents as atools
     r = client.post("/api/v1/users", json={"username": f"p2m-{uuid.uuid4().hex[:10]}"})
     assert r.status_code == 201, r.text
-    monkeypatch.setenv("DOKKAEBI_TOKEN", r.json()["token"])
+    # Q5 (plan §8.1): DOKKAEBI_TOKEN holds an MCP-surface credential — mint one
+    mcp_tok = client.post("/api/v1/mcp-tokens", headers={"X-Dokkaebi-Token": r.json()["token"]}).json()["token"]
+    monkeypatch.setenv("DOKKAEBI_TOKEN", mcp_tok)
     r = atools.agent_register(name=f"agent-{uuid.uuid4().hex[:6]}", provider="test", model="m")
     r = jtools.job_create(agent_id=r["agent_id"], task="P2 caps test")
     job_id = r["job_id"]

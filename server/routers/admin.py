@@ -1,6 +1,8 @@
-"""Admin console routes — user-level /settings + /tokens and deployment-level /admin/*."""
+"""Admin console routes — user-level /settings + /mcp-tokens, the public
+/password-policy, and deployment-level /admin/* (incl. the on-behalf token
+revocation + audit, docs/auth-redesign-plan.md §4.4)."""
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from core import models as cm
 from core import service
@@ -96,30 +98,51 @@ def put_admin_settings(payload: dict = Body(...), user: AuthUser = Depends(user_
 
     return _with_session(run)
 
-@router.get("/api/v1/tokens")
-def list_my_tokens(user: AuthUser = Depends(user_dep)) -> dict:
-    """This workspace's PATs — metadata only (keys are stored hashed)."""
-    with SessionLocal() as db:
-        return {"tokens": service.list_token_views(db, user)}
+# ---------------------------------------------------------------- MCP tokens
+# MCP CLIENT credentials for this workspace (docs/auth-redesign-plan.md §4.3):
+# NON-EXPIRING, many may coexist, each individually revocable. The raw key is
+# returned EXACTLY ONCE at mint (sha256-only storage — never retrievable
+# again; the dashboard shows it masked with click-to-reveal at mint time).
+# These tokens are MCP-surface-only: server/deps.py 403s them on REST.
 
-@router.post("/api/v1/tokens", status_code=201)
-def issue_my_token(user: AuthUser = Depends(user_dep)) -> dict:
-    """Issue a fresh PAT (e.g. for an MCP client). The raw key is shown once."""
+@router.get("/api/v1/mcp-tokens")
+def list_mcp_tokens(user: AuthUser = Depends(user_dep)) -> dict:
+    """This workspace's MCP tokens — METADATA ONLY (`id`, `created_at`,
+    `last_used_at`); keys are stored hashed and never returned."""
+    with SessionLocal() as db:
+        return {"tokens": service.list_mcp_tokens(db, user)}
+
+
+@router.post("/api/v1/mcp-tokens", status_code=201)
+def issue_mcp_token(user: AuthUser = Depends(user_dep)) -> dict:
+    """Mint a fresh MCP token (dashboard MCP panel). The raw key is shown
+    ONCE — save it now; it cannot be recovered later."""
 
     def run(db):
-        return {"token": service.create_user_token(db, user)}
+        return {"token": service.issue_mcp_token(db, user)}
 
     return _with_session(run)
 
-@router.delete("/api/v1/tokens/{token_id}")
-def delete_my_token(token_id: str, user: AuthUser = Depends(user_dep)) -> dict:
-    """Revoke a PAT. 409 when it is your last valid credential — issue first."""
+
+@router.delete("/api/v1/mcp-tokens/{token_id}")
+def revoke_mcp_token(token_id: str, user: AuthUser = Depends(user_dep)) -> dict:
+    """Revoke one of this workspace's MCP tokens (no reason required — the
+    owner's own credential; tokens coexist, so there is no self-lockout).
+    404 unknown/foreign or non-`mcp` rows (uniform)."""
 
     def run(db):
-        service.revoke_token(db, user, token_id)
+        service.revoke_mcp_token(db, user, token_id)
         return {"ok": True}
 
     return _with_session(run)
+
+
+@router.get("/api/v1/password-policy")
+def get_password_policy() -> dict:
+    """The effective deployment password policy (PUBLIC — the login screen
+    shows the requirement as a hint pre-auth; holds no secret)."""
+    with SessionLocal() as db:
+        return {"policy": service.password_policy(db)}
 
 
 # ---------------------------------------------------------------- agent credentials
@@ -272,3 +295,109 @@ def admin_revoke_credential(user_id: str, agent_id: str, user: AuthUser = Depend
         return {"ok": True}
 
     return _with_session(run)
+
+
+# ---------------------------------------------------------------- on-behalf token revocation
+# docs/auth-redesign-plan.md §4.4: admins cannot VIEW anyone's tokens (raw
+# values are sha256-only, never returned), but they CAN revoke one on the
+# user's behalf — from a direct admin session or from WITHIN a view-as session
+# (the single server/deps.py carve-out) — with a REQUIRED reason. The credential
+# row is hard-deleted; the durable record is the token_revocations audit row
+# (who/which/why/via_view_as) written in the same transaction.
+
+class RevokeTokenBody(BaseModel):
+    reason: str = Field(min_length=1, description="REQUIRED — audit-logged on token_revocations")
+
+
+@router.delete("/api/v1/admin/users/{user_id}/tokens/{token_id}")
+def admin_revoke_user_token(
+    user_id: str,
+    token_id: str,
+    body: RevokeTokenBody,
+    user: AuthUser = Depends(user_dep),
+) -> dict:
+    """Revoke a session or MCP token of the target workspace ON BEHALF (security
+    remedy). `reason` is REQUIRED (audit contract — 400 when missing/blank).
+    From a view-as session the target must be the workspace being viewed
+    (uniform 404 otherwise). Agent tokens 400 (use the agent credential);
+    view_as rows 400 (they end on their own TTL)."""
+    _require_admin(user)
+
+    def run(db):
+        t = _target(db, user_id)
+        return service.revoke_token_on_behalf(db, user, t.id, token_id, body.reason)
+
+    return _with_session(run)
+
+
+# ---------------------------------------------------------------- skill-rules section
+# The Admin console's Skill-rules area (docs/skill-serving-plan.md): the
+# server-served protocol MD. READABLE by every workspace (it's the protocol
+# doc — agents fetch it via the MCP surface anyway); WRITES are admin tier
+# and append-only (a new revision per save — the history is the audit trail).
+
+class SkillRuleBody(BaseModel):
+    content_md: str = Field(min_length=1)
+
+
+@router.get("/api/v1/admin/skill-rules")
+def get_skill_rules(user: AuthUser = Depends(user_dep)) -> dict:
+    """Current rules MD + provenance — DB-first, file-fallback, read per call
+    (an admin edit is live on the next call, no server restart)."""
+    with SessionLocal() as db:
+        try:
+            return service.get_skill_md(db)
+        except service.ServiceError as e:
+            raise HTTPException(e.status, e.message) from None
+
+
+@router.put("/api/v1/admin/skill-rules")
+def put_skill_rules(payload: SkillRuleBody, user: AuthUser = Depends(user_dep)) -> dict:
+    """Admin tier: append a new rules revision. Appends never mutate — the
+    history (GET /history) is the durable record of who changed the rules."""
+    _require_admin(user)
+
+    def run(db):
+        return service.save_rule(db, user, payload.content_md)
+
+    return _with_session(run)
+
+
+@router.post("/api/v1/admin/skill-rules/reset")
+def reset_skill_rules(user: AuthUser = Depends(user_dep)) -> dict:
+    """Admin tier: re-adopt the repo seed file as a NEW revision — append-only,
+    the history before the reset stays intact."""
+    _require_admin(user)
+
+    def run(db):
+        return service.reset_to_seed(db, user)
+
+    return _with_session(run)
+
+
+@router.get("/api/v1/admin/skill-rules/history")
+def skill_rules_history(limit: int = 20, user: AuthUser = Depends(user_dep)) -> dict:
+    """Admin tier: the revision audit trail, newest first (≤100)."""
+    _require_admin(user)
+    with SessionLocal() as db:
+        return {"history": service.list_revisions(db, limit=limit)}
+
+
+@router.get("/api/v1/admin/users/{user_id}/token-revocations")
+def admin_token_revocations(user_id: str, user: AuthUser = Depends(user_dep)) -> dict:
+    """The target workspace's revocation audit trail (newest first, ≤100) —
+    who revoked, which token type, why, via_view_as. Metadata only, never any
+    token material.
+
+    Readable by an admin (any target), the workspace OWNER (plan §4.4 —
+    surfaced to the affected user in their MCP panel), or a view-as session
+    of this workspace (the on-behalf revoker reads back the audit entry).
+    core/admin_users.list_token_revocations enforces the same rule."""
+    with SessionLocal() as db:
+        try:
+            t = _target(db, user_id)
+            if not (bool(user.is_admin) or user.id == t.id):
+                raise service.ServiceError(403, "admin role required (users.is_admin)")
+            return {"username": t.username, "revocations": service.list_token_revocations(db, user, t.id)}
+        except service.ServiceError as e:
+            raise HTTPException(e.status, e.message) from None

@@ -6,6 +6,15 @@ TOOLS = {
         "Register (or update) an agent identity for this user. Returns agent_id, "
         "which you then pass to the job tools. Re-registering the same name updates it."
     ),
+    "get_skill_md": (
+        "Fetch the full Dokkaebi agent protocol (Markdown). Read it BEFORE your first "
+        "job call — it defines the workflow (register → create → log → handoff → "
+        "complete/fail), the unique-ID format, and the Compliance contract the server "
+        "enforces (rejections carry a corrective hint — fix the call and resend). "
+        "Returns {version, revision, updated, updated_by, source, content}. Also "
+        "available as MCP resources: dokkaebi://skill.md (full text) and "
+        "dokkaebi://skill/version (cheap JSON check)."
+    ),
     "job_create": (
         "Start a job: declare what the agent is working on, optionally the repo/branch/base "
         "it touches, the project folder it belongs to (project — a human-defined container shown in "
@@ -62,5 +71,29 @@ TOOLS = {
     "code_status": (
         "Review state (ready | changes_requested | approved | rejected | closed) and "
         "comments for your latest code change on this job."
+    ),
+    "report_requests_pending": (
+        "List pending AI-summary report requests for your workspace, newest first — "
+        "report_feed rows in state requested|in_progress (the feed is per-project; "
+        "this is the workspace-wide 'find the work' path). Optional agent_id filter = "
+        "only requests whose pre-created producing job is filed to that agent. "
+        "When non-empty: pick the newest and run report_request_get on it."
+    ),
+    "report_request_get": (
+        "Fetch one report request for the summarizing agent: the project's archived "
+        "ludicrous full record (bounded — record_truncated flags a prefix), the "
+        "user-selected timeframe, the PRE-CREATED producing job (log work into it "
+        "with job_log — never create a duplicate job), and the contract. "
+        "Reading CLAIMS the request (requested → in_progress, shown in-flight on the feed). "
+        "Foreign/unknown request ids 404; only requested|in_progress can be worked."
+    ),
+    "report_feed_submit": (
+        "TERMINAL step of the report loop: feed your summary into the report feed "
+        "(headline ≤ 300 chars, optional details dict) and close the producing job in "
+        "ONE call — do NOT then call job_complete (the job is closed by this; a second "
+        "close 409s). Log at least one work event into the producing job FIRST — an open "
+        "job with zero logged work cannot be closed (409, self-correcting: job_log, then "
+        "retry). Stamps model + tokens/cost on the feed entry; foreign id 404, already "
+        "fed 409, oversized headline/details 422 naming the cap."
     ),
 }

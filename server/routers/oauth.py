@@ -8,7 +8,8 @@ Part 6.1). Contract:
 
     200 { "access_token": "dkb_…", "token_type": "bearer",
           "expires_in": 3600, "scope": "<username>/<agent_name>" }
-          # `expires_in` is null when the `tokens_never_expire` admin setting is on
+          # `expires_in` is always an int — env DOKKAEBI_TOKEN_TTL_SECONDS (default
+          # 3600, core/credentials._ttl); agent tokens are the only TTL-bound rows
     400 { "error": "unsupported_grant_type" }
     401 { "error": "invalid_client" }     (unknown agent AND wrong secret — no enumeration)
     429 { "error": "too_many_requests" }  (brute-force throttle on failed mints)

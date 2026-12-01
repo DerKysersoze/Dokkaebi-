@@ -3,10 +3,10 @@
     "dokkaebi": {
       "command": "python",
       "args": ["-m", "dokkaebi_mcp"],
-      "cwd": "D:/AI_dev/Proj-dokkaebi",
+      "cwd": "D:/path/to/dokkaebi",
       "env": {
-        "DOKKAEBI_TOKEN": "dkb_paste-your-user-token-here",
-        "DOKKAEBI_DATABASE_URL": "sqlite:///D:/AI_dev/Proj-dokkaebi/dokkaebi.db"
+        "DOKKAEBI_TOKEN": "dkb_paste_an_MCP_token_dashboard_MCP_panel_2026-11-29_session_tokens_refused_on_MCP_surface",
+        "DOKKAEBI_DATABASE_URL": "sqlite:///D:/path/to/dokkaebi/dokkaebi.db"
       }
     }
   }

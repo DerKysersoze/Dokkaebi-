@@ -10,11 +10,13 @@ dies at `used_at` or `expires_at` (created + `otp_ttl_minutes`, default 30) —
 whichever comes first.
 
 The `kill_live_tokens` choice is made by the admin AT MINT TIME and stored on
-the row: when true, the successful reset also purges the user's live tokens
-(the old dkb_ key dies — "compromise" semantics; the one-live-token rule then
-allows a fresh login with the new password). When false, the user's existing
-token keeps working — but note the one-live-token rule then 409s their next
-password login until that token dies (the UI states this trade-off).
+the row: when true (DEFAULT — Q4 confirmed 2026-11-29), the successful reset
+also purges the user's live tokens (session + mcp + agent — "compromise"
+semantics). When false, the user's existing tokens keep working. Note
+(2026-11-29, docs/auth-redesign-plan.md §5.6): the toggle is NO LONGER needed
+for login to work — the one-live-token 409 it used to dodge is gone; it is
+now a pure security invalidation, and the password change itself never
+touches any token.
 
 Legacy password-less accounts (open signup / seed, `password_hash` NULL) can
 receive their FIRST password this way — the reset is the only path that sets a
@@ -31,6 +33,7 @@ from sqlalchemy.orm import Session
 from . import auth_users
 from . import models as m
 from .common import ServiceError, _now, hash_key
+from .invites import check_password_policy
 from .invites import hash_password
 
 # Code alphabet: no I/L/O/0/1/… look-alikes — codes are typed by humans
@@ -114,6 +117,10 @@ def reset_password(db: Session, username: str, otp: str, new_password: str) -> m
         raise ServiceError(400, "reset code already used — ask an admin for a fresh one")
     if auth_users._aware(row.expires_at) <= _now():
         raise ServiceError(400, "reset code expired (window closed) — ask an admin for a fresh one")
+    # The NEW password must satisfy the deployment policy (admin-settable —
+    # default min 8, core/settings.password_policy). Checked BEFORE the claim
+    # so a failing set never burns the one-time code.
+    check_password_policy(db, new_password)
 
     now = _now()
     # synchronize_session=False: same rationale as the invite claim in

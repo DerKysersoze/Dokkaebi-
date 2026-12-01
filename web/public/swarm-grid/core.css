@@ -1,0 +1,688 @@
+/* ============================================================================
+   Swarm-comfy mockups — shared design system (mockups only, NOT app code)
+   Visual language is ComfyUI's, backed by source evidence — see README.md §2.
+   Tokens mirror ComfyUI constants (LiteGraphGlobal.ts, LGraphCanvas.ts).
+   ========================================================================== */
+:root {
+  /* canvas (LGraphCanvas.ts:1375 clear_background_color='#222'; :566 dot grid) */
+  --bg-canvas: #222;
+  --dot: rgba(255, 255, 255, 0.09);
+  /* node (LiteGraphGlobal.ts:100-103,110-111,136) */
+  --bg-node: #353535;
+  --border-node: #4a4a4a;
+  --shadow-node: rgba(0, 0, 0, 0.5);
+  --radius: 8px;
+  --title-h: 30px;
+  /* panels (litegraph.css) */
+  --bg-panel: #2e2e2e;
+  --bg-panel-2: #262626;
+  --bg-panel-3: #1f1f1f;
+  --border-panel: #1a1a1a;
+  --fg: #eee;
+  --fg-dim: #aaa;
+  --fg-faint: #777;
+  /* links (LiteGraphGlobal.ts:123-125) */
+  --link: #9a9a9a;          /* LINK_COLOR '#9A9' — handoff / resume chains */
+  --link-share: #a86;       /* EVENT_LINK_COLOR '#A86' — shared jobs (bucket → project) */
+  --link-active: #22d3ee;   /* "actively working" flow */
+  --sel: #aaf;              /* litegraph.css selection accent */
+  --ok: #4ade80;
+  --warn: #f59e0b;
+  --bad: #f87171;
+  --font: Inter, "Segoe UI", system-ui, -apple-system, sans-serif; /* DEFAULT_FONT='Inter' */
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg-panel-3); color: var(--fg);
+  font-family: var(--font); font-size: 13px; overflow: hidden; }
+button { font-family: inherit; }
+
+/* ── app frame ─────────────────────────────────────────────────────────── */
+#app { display: flex; flex-direction: column; height: 100%; }
+header.top {
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+  background: var(--bg-panel-2); border-bottom: 1px solid var(--border-panel); flex: none;
+}
+.brand { font-weight: 700; font-size: 13px; letter-spacing: .2px; display: flex; gap: 8px; align-items: center; }
+.brand .logo { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, #3b82f6, #22d3ee); }
+.mock-badge { font-size: 10px; font-weight: 700; letter-spacing: .8px; padding: 3px 8px; border-radius: 4px;
+  background: #1e3a5f; color: #93c5fd; border: 1px solid #2d5a8f; }
+.top .spacer { flex: 1; }
+.tabs { display: flex; background: var(--bg-panel-3); border: 1px solid var(--border-panel); border-radius: 6px; padding: 2px; }
+.tabs button { border: 0; background: transparent; color: var(--fg-dim); font-size: 12px; padding: 4px 10px;
+  border-radius: 4px; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+.tabs button.on { background: #3a3a3a; color: var(--fg); }
+.tabs .cnt { font-size: 10px; color: var(--fg-faint); }
+.toolbar { display: flex; gap: 6px; align-items: center; }
+.tbtn { border: 1px solid var(--border-panel); background: var(--bg-panel); color: var(--fg-dim);
+  border-radius: 5px; font-size: 12px; padding: 4px 9px; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
+.tbtn:hover { color: var(--fg); border-color: #444; }
+.tbtn.on { color: var(--sel); border-color: #3a4a5f; background: #2a3542; }
+.zoomlab { font-size: 11px; color: var(--fg-faint); min-width: 38px; text-align: center; }
+
+main.stage { flex: 1; display: flex; min-height: 0; position: relative; }
+
+/* ── canvas ────────────────────────────────────────────────────────────── */
+#canvas {
+  position: relative; flex: 1; overflow: hidden; background: var(--bg-canvas); cursor: grab;
+  background-image: radial-gradient(var(--dot) 1.4px, transparent 1.4px);
+  background-size: 24px 24px;
+}
+#canvas.panning { cursor: grabbing; }
+#canvas::after { /* subtle vignette so the dot grid reads as depth */
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,.25));
+}
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+#wires path { fill: none; stroke: var(--link); stroke-width: 2; transition: stroke .12s; }
+#wires path.share { stroke: var(--link-share); }
+#wires path.hot { stroke-width: 3; filter: drop-shadow(0 0 4px rgba(255,255,255,.25)); }
+#wires path.flow {
+  stroke: var(--link-active); stroke-dasharray: 7 7; animation: dashflow .5s linear infinite;
+  filter: drop-shadow(0 0 5px rgba(34, 211, 238, .6));
+}
+@keyframes dashflow { to { stroke-dashoffset: -14; } }
+#wires path.dim { opacity: .18; }
+
+/* ── groups (ComfyUI groups: 25% alpha fill + stroke, title 20px — LGraphGroup.ts, GROUP_TEXT_SIZE=20) ── */
+.group {
+  position: absolute; border: 1px solid var(--gc, #5a7a9a);
+  background: color-mix(in srgb, var(--gc, #5a7a9a) 13%, transparent);
+  border-radius: 4px;
+}
+.group .g-head {
+  position: absolute; left: 0; top: 0; right: 0; height: 34px; display: flex; align-items: center; gap: 8px;
+  padding: 0 10px; cursor: grab; user-select: none; z-index: 2;
+  background: linear-gradient(color-mix(in srgb, var(--gc) 30%, transparent), transparent);
+  border-radius: 4px 4px 0 0;
+}
+.group .g-title { font-size: 15px; font-weight: 700; color: color-mix(in srgb, var(--gc) 55%, #fff); white-space: nowrap;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* it.13 — long names truncate with …, never run off the card (flex item needs min-width:0) */
+.group .g-sub { font-size: 11px; color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.group .g-head .spacer { flex: 1; }
+.group .g-live { display: none; font-size: 10px; font-weight: 700; color: var(--link-active);
+  background: rgba(34,211,238,.12); border: 1px solid rgba(34,211,238,.4); padding: 1px 6px; border-radius: 10px;
+  align-items: center; gap: 4px; }
+.group .g-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--link-active);
+  animation: blink 1.2s ease-in-out infinite; }
+.group.active .g-live { display: inline-flex; }
+.group.active { border-color: var(--link-active); box-shadow: 0 0 0 1px rgba(34,211,238,.35), 0 0 18px rgba(34,211,238,.22); }
+.group .g-resize { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; z-index: 3;
+  background: linear-gradient(135deg, transparent 50%, var(--gc) 50%); opacity: .7; }
+.group.dropok { border-style: dashed; border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel), 0 0 22px rgba(170,170,255,.35); }
+.group.dim { opacity: .22; }
+.group .g-more { position: absolute; left: 50%; transform: translateX(-50%); bottom: 8px; font-size: 11px;
+  color: var(--fg-dim); background: rgba(0,0,0,.45); padding: 2px 10px; border-radius: 10px; z-index: 2; }
+.group .g-more.collapsed { color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); } /* it.12 — collapse-back button (distinct from the +N more chip) */
+
+/* shared-project treatment (v1 pips spec: members>0 → pips; members>1 → double ring) */
+.group.shared { box-shadow: 0 0 0 3px color-mix(in srgb, var(--gc) 30%, transparent); }
+.group.shared.active { box-shadow: 0 0 0 3px color-mix(in srgb, var(--gc) 30%, transparent), 0 0 18px rgba(34,211,238,.25); }
+.pips { display: inline-flex; align-items: center; }
+.pip { width: 17px; height: 17px; border-radius: 50%; font-size: 9.5px; font-weight: 700; display: inline-flex;
+  align-items: center; justify-content: center; margin-left: -5px; border: 1.5px solid var(--bg-canvas);
+  color: #111; background: #cbd5e1; }
+.pip.owner { background: var(--warn); }
+.pip.more { background: #555; color: #eee; }
+.g-actions { display: flex; gap: 4px; }
+.gbtn { border: 1px solid var(--border-panel); background: rgba(0,0,0,.35); color: var(--fg-dim); border-radius: 4px;
+  font-size: 11px; padding: 2px 7px; cursor: pointer; }
+.gbtn:hover { color: var(--fg); border-color: #555; }
+.gsort { border: 1px solid var(--border-panel); background: rgba(0,0,0,.35); color: var(--fg-dim); border-radius: 4px;
+  font-size: 11px; padding: 2px 4px; cursor: pointer; }
+.gsort:hover { color: var(--fg); }
+
+/* ── nodes (ComfyUI: 30px title bar, #353535 body, 8px top radius, 10px title dot) ── */
+.node {
+  position: absolute; width: 224px; background: var(--bg-node); border: 1px solid var(--border-node);
+  border-radius: var(--radius); box-shadow: 0 3px 10px var(--shadow-node); cursor: pointer; z-index: 5;
+}
+.node .n-title {
+  height: var(--title-h); display: flex; align-items: center; gap: 6px; padding: 0 8px 0 7px;
+  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; cursor: grab; user-select: none;
+  background: var(--tb, #444); border-bottom: 1px solid rgba(0,0,0,.35);
+}
+.node .tbox { width: 10px; height: 10px; border-radius: 50%; background: #1c1c1c; flex: none; }
+.node .n-title .tlabel { font-size: 12.5px; font-weight: 600; color: #f2f2f2; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.node .n-title .tstat { flex: none; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 8px; }
+.st-active .tstat { background: rgba(34,211,238,.18); color: var(--link-active); }
+.st-handoff .tstat { background: rgba(245,158,11,.18); color: var(--warn); }
+.st-completed .tstat { background: rgba(74,222,128,.14); color: var(--ok); }
+.st-failed .tstat { background: rgba(248,113,113,.18); color: var(--bad); }
+.node .n-body { padding: 7px 9px 8px; display: flex; flex-direction: column; gap: 4px; }
+.node .nrow { display: flex; gap: 8px; font-size: 12px; line-height: 1.25; min-height: 17px; }
+.node .nrow .k { color: var(--fg-faint); width: 52px; flex: none; }
+.node .nrow .v { color: #d4d4d4; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node .nrow .v .chip { font-size: 10.5px; padding: 1px 6px; border-radius: 8px; border: 1px solid #555;
+  background: rgba(255,255,255,.05); }
+.node .nprog { display: none; height: 5px; margin: 0 -9px -8px; background: #262626; }
+.node .nprog i { display: block; height: 100%; background: var(--link-active);
+  box-shadow: 0 0 8px rgba(34,211,238,.8); transition: width .6s ease; }
+.node.active .nprog { display: block; }
+.node.active { border-color: var(--link-active); box-shadow: 0 0 0 1px rgba(34,211,238,.5), 0 0 16px rgba(34,211,238,.28); }
+.node.selected { border-color: var(--sel); box-shadow: 0 0 0 1.5px var(--sel), 0 3px 12px var(--shadow-node); }
+.node.dim { opacity: .22; }
+.node .n-share { font-size: 10px; color: #d9a; }
+.node .n-share b { color: var(--link-share); font-weight: 700; }
+/* slots (input left / output right — ComfyUI slot circles) */
+.slot { position: absolute; width: 11px; height: 11px; border-radius: 50%; background: #1c1c1c;
+  border: 2px solid #888; top: 50%; z-index: 6; }
+.slot.in { left: -6px; transform: translateY(-50%); }
+.slot.out { right: -6px; transform: translateY(-50%); }
+.slot.share-out { border-color: var(--link-share); }
+.node .slot:hover { border-color: #fff; }
+
+/* ── dock (incoming / unsorted jobs — required rule 1) ─────────────────── */
+#dock { flex: none; width: 262px; background: var(--bg-panel-2); border-right: 1px solid var(--border-panel);
+  display: flex; flex-direction: column; min-height: 0; }
+#dock.collapsed { width: 42px; }
+#dock .d-head { padding: 9px 10px 7px; border-bottom: 1px solid var(--border-panel); display: flex; gap: 8px;
+  align-items: center; user-select: none; }
+#dock .d-head .t { font-size: 12px; font-weight: 700; letter-spacing: .4px; color: var(--fg-dim); }
+#dock .d-head .cnt { font-size: 10.5px; background: #3a3a3a; border-radius: 8px; padding: 1px 7px; color: #ccc; }
+#dock .d-head .spacer { flex: 1; }
+#dock .d-body { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+#dock.collapsed .d-body, #dock.collapsed .d-head .t, #dock.collapsed .d-head .cnt { display: none; }
+.dcard { border: 1px solid var(--border-node); background: var(--bg-node); border-radius: var(--radius);
+  box-shadow: 0 2px 6px rgba(0,0,0,.4); padding: 7px 9px; cursor: grab; user-select: none; position: relative; }
+.dcard .bar { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--tb, #555); border-radius: 3px 0 0 3px; }
+.dcard .t { font-size: 12px; font-weight: 600; line-height: 1.3; margin: 0 0 4px 6px; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dcard .m { display: flex; gap: 6px; align-items: center; font-size: 10.5px; color: var(--fg-faint); margin-left: 6px; }
+.dcard .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.dcard.active .dot { background: var(--link-active); box-shadow: 0 0 6px var(--link-active); animation: blink 1.2s infinite; }
+.dcard .m .chip { border: 1px solid #555; border-radius: 8px; padding: 0 6px; font-size: 10px; background: rgba(255,255,255,.05); }
+.dcard.dragging { opacity: .35; }
+@keyframes blink { 50% { opacity: .35; } }
+.d-foot { border-top: 1px solid var(--border-panel); padding: 7px 10px; font-size: 10.5px; color: var(--fg-faint); }
+#dock.collapsed .d-foot { display: none; }
+
+/* ── floating drag ghost ───────────────────────────────────────────────── */
+#ghost { position: fixed; z-index: 99; pointer-events: none; width: 224px; opacity: .92;
+  transform: rotate(1.5deg); box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+
+/* ── selection rectangle ───────────────────────────────────────────────── */
+#selrect { position: fixed; border: 1px solid var(--sel); background: rgba(170,170,255,.08); z-index: 98; display: none; }
+
+/* ── context menu ──────────────────────────────────────────────────────── */
+#ctx { position: fixed; z-index: 100; background: var(--bg-panel); border: 1px solid #444; border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.55); padding: 4px; min-width: 190px; display: none; }
+#ctx .ci { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 5px 9px; border-radius: 4px;
+  cursor: pointer; color: #ddd; }
+#ctx .ci:hover { background: #3a3a3a; color: #fff; }
+#ctx .ci.danger { color: var(--bad); }
+#ctx .sep { height: 1px; background: #444; margin: 4px 2px; }
+#ctx .hd { font-size: 10px; letter-spacing: .6px; color: var(--fg-faint); padding: 4px 9px 2px; }
+
+/* ── popovers / dialogs ────────────────────────────────────────────────── */
+.pop { position: fixed; z-index: 101; background: var(--bg-panel); border: 1px solid #444; border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.6); padding: 12px; width: 320px; display: none; }
+.pop h4 { margin: 0 0 8px; font-size: 13px; display: flex; align-items: center; gap: 7px; }
+.pop .row { display: flex; gap: 7px; align-items: center; margin-bottom: 7px; }
+.pop input[type=text] { flex: 1; background: var(--bg-panel-3); border: 1px solid #444; color: var(--fg);
+  border-radius: 5px; padding: 5px 8px; font-size: 12.5px; font-family: inherit; }
+.pop input[type=text]:focus { outline: none; border-color: var(--sel); }
+.pop .hint { font-size: 10.5px; color: var(--fg-faint); line-height: 1.45; margin: 6px 0; }
+.pop .mem { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 5px; font-size: 12px; }
+.pop .mem:hover { background: #333; }
+.pop .mem .who { flex: 1; }
+.pop .mem .role { font-size: 10px; color: var(--fg-faint); border: 1px solid #555; padding: 0 6px; border-radius: 8px; }
+.pop .mem .rm { border: 0; background: transparent; color: var(--fg-faint); cursor: pointer; font-size: 13px; }
+.pop .mem .rm:hover { color: var(--bad); }
+.pop .mem.pinned { opacity: .92; }
+.pop .mem .pin { font-size: 10px; color: var(--warn); }
+.pop .acts { display: flex; gap: 7px; justify-content: flex-end; margin-top: 10px; }
+.btn { border: 1px solid #4a4a4a; background: #3a3a3a; color: #eee; border-radius: 5px; font-size: 12px;
+  padding: 5px 11px; cursor: pointer; }
+.btn:hover { background: #454545; }
+.btn.primary { background: #2563eb; border-color: #3b82f6; }
+.btn.primary:hover { background: #1d4ed8; }
+.btn.danger { background: #7f1d1d; border-color: #b91c1c; }
+.btn.danger:hover { background: #991b1b; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 12px; margin: 8px 0; }
+.kv .k { color: var(--fg-faint); } .kv .v { color: #ddd; word-break: break-word; }
+
+/* ── toasts ────────────────────────────────────────────────────────────── */
+#toasts { position: fixed; right: 14px; bottom: 14px; z-index: 120; display: flex; flex-direction: column; gap: 8px; }
+.toast { background: #2b2b2b; border: 1px solid #4a4a4a; border-radius: 7px; padding: 9px 12px; font-size: 12.5px;
+  box-shadow: 0 8px 22px rgba(0,0,0,.5); display: flex; gap: 10px; align-items: center; max-width: 420px;
+  animation: tin .18s ease; }
+.toast .act { border: 0; background: transparent; color: var(--sel); cursor: pointer; font-size: 12px; font-weight: 700; }
+@keyframes tin { from { transform: translateY(8px); opacity: 0; } }
+
+/* ── minimap ───────────────────────────────────────────────────────────── */
+#minimap { position: absolute; right: 12px; bottom: 12px; width: 170px; height: 108px; z-index: 40;
+  background: rgba(15,15,15,.85); border: 1px solid #3c3c3c; border-radius: 6px; overflow: hidden; cursor: crosshair; }
+#minimap canvas { display: block; width: 100%; height: 100%; }
+
+/* ── inspector (mockup C) ──────────────────────────────────────────────── */
+#inspector { flex: none; width: 300px; background: var(--bg-panel-2); border-left: 1px solid var(--border-panel);
+  display: flex; flex-direction: column; min-height: 0; }
+#inspector .i-head { padding: 10px 12px 8px; border-bottom: 1px solid var(--border-panel); }
+#inspector .i-title { font-size: 14px; font-weight: 700; display: flex; gap: 8px; align-items: center; }
+#inspector .i-kind { font-size: 10px; letter-spacing: .6px; color: var(--fg-faint); margin-top: 2px; }
+#inspector .i-body { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 14px; }
+.i-sec h5 { margin: 0 0 6px; font-size: 10.5px; letter-spacing: .8px; color: var(--fg-faint); text-transform: uppercase; }
+.i-sec .goal { background: var(--bg-panel-3); border: 1px solid #3a3a3a; border-radius: 6px; padding: 8px;
+  font-size: 12px; color: #ccc; line-height: 1.4; }
+.i-sec .goal .setby { display: block; margin-top: 5px; font-size: 10px; color: var(--fg-faint); }
+.i-jobs { display: flex; flex-direction: column; gap: 5px; }
+.i-job { border: 1px solid var(--border-node); background: var(--bg-node); border-radius: 6px; padding: 6px 8px;
+  font-size: 11.5px; cursor: pointer; display: flex; gap: 7px; align-items: flex-start; }
+.i-job:hover { border-color: #555; }
+.i-job .dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 4px; flex: none; }
+.i-job .tt { flex: 1; line-height: 1.3; color: #ddd; }
+.i-job .st { font-size: 10px; color: var(--fg-faint); }
+.i-job.active { border-color: rgba(34,211,238,.5); box-shadow: 0 0 8px rgba(34,211,238,.2); }
+.i-job.active .dot { background: var(--link-active); box-shadow: 0 0 5px var(--link-active); animation: blink 1.2s infinite; }
+.i-job .dot.handoff { background: var(--warn); }
+.i-job .dot.completed { background: #3f6252; }
+/* it.14 — the actions bar is a PINNED FOOTER of the inspector (user: "the actions
+   menu when a project is highlighted should always be visible at the bottom, not
+   require you to scroll down"): .i-body (goal / members / jobs) scrolls, this bar
+   never does — flex:none inside the #inspector flex column. Hidden until a
+   project is selected. "Open project details" leads in the selection accent. */
+#inspector #i-actions { flex: none; border-top: 1px solid var(--border-panel); padding: 8px 12px 10px; }
+#inspector #i-actions[hidden] { display: none; }
+#inspector #i-actions .a-primary { margin-bottom: 7px; }
+#inspector #i-actions .a-primary .btn { width: 100%; font-weight: 600; }
+[data-theme="board"] #inspector #i-actions .a-primary .btn {
+  color: #a5f3fc; background: rgba(34,211,238,.08); border-color: rgba(103,232,249,.45); }
+[data-theme="board"] #inspector #i-actions .a-primary .btn:hover { color: #cffafe; background: rgba(34,211,238,.16); border-color: rgba(103,232,249,.75); }
+#inspector #i-actions .a-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#inspector #i-actions .a-grid .btn { width: 100%; }
+
+/* ── hint bar ──────────────────────────────────────────────────────────── */
+#hintbar { flex: none; background: #2a2620; border-top: 1px solid #4a4234; color: #d8c9a3; font-size: 11px;
+  padding: 5px 12px; display: flex; gap: 8px; align-items: center; }
+#hintbar b { color: #f0d9a8; }
+#hintbar .x { margin-left: auto; cursor: pointer; color: #8a7c58; }
+
+/* ── rail (mockup C) ───────────────────────────────────────────────────── */
+#rail { flex: none; width: var(--rail-w, 248px); background: var(--bg-panel-2); border-right: 1px solid var(--border-panel);
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden; transition: width .18s ease; }
+
+/* it.7 — collapsible LEFT MENU (rail, mockup C) — chevron INSIDE the rail (live idiom).
+   Live board: the tray collapses to a 44px strip (w-11) that keeps its header +
+   an interior →/← chevron button (SwarmView.tsx:1468-1488) — the chevron never
+   leaves the left box, so it can't cover the canvas (mutual-swarm strip). */
+#rail .r-top { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  border-bottom: 1px solid var(--border-panel); min-height: 30px; }
+#rail .r-top .r-top-t { font-size: 9.5px; letter-spacing: .8px; color: var(--fg-faint); }
+#rail .r-top .spacer { flex: 1; }
+#rail-tab {
+  flex: none; width: 22px; height: 22px; padding: 0;
+  border: 1px solid var(--border-node); border-radius: 5px;
+  background: var(--bg-node); color: var(--fg-dim);
+  font-size: 11px; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+#rail-tab:hover { color: var(--fg); border-color: #555; }
+[data-theme="board"] #rail-tab { background: #1f1f23; border-color: #3f3f46; color: #a1a1aa; }
+[data-theme="board"] #rail-tab:hover { color: #e4e4e7; border-color: #52525b; }
+
+/* ── dataset chip (header) — prod snapshot ↔ demo seed switch ──────────── */
+#datchip { flex: none; font-size: 10.5px; letter-spacing: .3px; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--border-node); background: var(--bg-node); color: var(--fg-dim);
+  cursor: pointer; user-select: none; white-space: nowrap; }
+#datchip:hover { color: var(--fg); border-color: #555; }
+[data-theme="board"] #datchip { background: #1f1f23; border-color: #3f3f46; color: #a1a1aa; }
+[data-theme="board"] #datchip:hover { color: #e4e4e7; border-color: #52525b; }
+.stage.rail-collapsed #rail { width: 44px; border-right-width: 0; } /* live: tray w-11 = 44px */
+.stage.rail-collapsed #rail .r-sec { display: none; } /* content folds away… */
+.stage.rail-collapsed #rail .r-top .r-top-t { display: none; }
+.stage.rail-collapsed #rail .r-top { justify-content: center; } /* …chevron stays, centered */
+/* it.9 — DYNAMIC FILL (user: “make it dynamically fill the entire side bar … the cap should be
+   dynamic”): the old `max-height: 46vh` pin + the invisible flex spacer left dead space and a
+   hard ~8-row cap. Now the sections share the rail height BY CONTENT — a short section takes
+   exactly its content size and the other absorbs the free space (shows more items); when both
+   overflow they shrink in proportion to content and scroll internally. The last section also
+   grows into any slack, so the menu always fills to the bottom of the sidebar. */
+#rail .r-sec { border-bottom: 1px solid var(--border-panel); min-width: 0; /* min-width:0 → the rail can shrink to 0px (it.7) */
+  display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; }
+#rail .r-sec:last-of-type { flex: 1 1 auto; } /* slack goes to the last section → menu fills the sidebar (it.9) */
+/* it.9b — SNAP mode (layoutRail in core.js): when the content OVERFLOWS the rail, the
+   sections get explicit WHOLE-ITEM heights and the boundary must never cut a card/row
+   in half — so disable the “last section absorbs slack” growth (it would stretch the
+   last body back to a partial item). The residue (< one item step) is a plain bottom gap. */
+#rail.rail-snap .r-sec { flex: 0 0 auto !important; }
+#rail .r-head { padding: 8px 10px 6px; font-size: 10.5px; letter-spacing: .8px; color: var(--fg-faint);
+  display: flex; align-items: center; gap: 7px; user-select: none; }
+#rail .r-head .cnt { background: #3a3a3a; color: #ccc; border-radius: 8px; padding: 0 6px; font-size: 10px; }
+#rail .r-body { padding: 0 8px 8px; display: flex; flex-direction: column; gap: 6px;
+  min-height: 0; flex: 1; overflow-y: auto; }
+#rail .r-body > * { min-width: 0; } /* cards/rows are flex items — allow the rail to shrink to 0 (it.7) */
+
+/* it.6 — collapsible INCOMING · UNSORTED (rail, mockup C) — frees screen space */
+#rail .r-head.inc-toggle { cursor: pointer; }
+#rail .r-head .chev { font-size: 9px; line-height: 1; color: var(--fg-faint);
+  display: inline-block; transition: transform .15s ease; flex: none; }
+#rail .r-sec.inc-collapsed .chev { transform: rotate(-90deg); }
+#rail .r-sec.inc-collapsed .r-body.incoming { display: none; }
+.r-proj { border: 1px solid var(--border-node); background: var(--bg-node); border-radius: 6px; padding: 6px 8px;
+  cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 12px; }
+#rail .r-body .r-proj { flex-direction: column; align-items: stretch; gap: 3px; }
+.r-proj .nm { font-weight: 600; color: #eee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-proj .mt { display: flex; gap: 6px; align-items: center; font-size: 10.5px; color: var(--fg-faint); }
+.r-proj .live { width: 7px; height: 7px; border-radius: 50%; background: var(--link-active);
+  box-shadow: 0 0 6px var(--link-active); animation: blink 1.2s infinite; flex: none; }
+.r-proj.sel { border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel); }
+.r-proj.mutual .nm::after { content: " ⇌"; color: var(--link-share); }
+.r-proj.dropok { border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel), 0 0 12px rgba(34,211,238,.3); }
+
+/* ── legend (mockup C): small collapsed box, bottom-left of the grid view ──
+   Iteration 3: the toggle is the ⓘ ICON ONLY (text dropped per user feedback).
+   Clicking the chip opens the panel ABOVE it: status chips · job dots · wire
+   types · quick help. Symbols mirror the live board chips (SwarmView.tsx:1640-1643). */
+#legend { position: absolute; left: 12px; bottom: 12px; z-index: 45; font-size: 12px; user-select: none; }
+#legend-toggle { border: 1px solid #3f3f46; background: rgba(19,19,22,.94); color: #a1a1aa;
+  width: 34px; height: 34px; border-radius: 9px; cursor: pointer; padding: 0; font-family: inherit;
+  font-size: 16px; line-height: 1; display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 8px 24px rgba(0,0,0,.5);
+  transition: color .12s ease, border-color .12s ease, background .12s ease; }
+#legend-toggle:hover { color: #e4e4e7; border-color: #52525b; }
+#legend.open #legend-toggle { color: #a5f3fc; background: rgba(34,211,238,.10); border-color: rgba(34,211,238,.5); }
+#legend-body { display: none; position: absolute; bottom: calc(100% + 6px); left: 0; width: 240px;
+  background: rgba(19,19,22,.97); border: 1px solid #3f3f46; border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.5); padding: 0 11px 11px; max-height: 60vh; overflow-y: auto; }
+#legend.open #legend-body { display: block; }
+#legend .lg-sec { font-size: 9.5px; letter-spacing: .8px; text-transform: uppercase; color: #71717a; margin: 9px 0 3px; }
+#legend .lg-row { display: flex; gap: 8px; align-items: center; color: #a1a1aa; font-size: 11.5px; padding: 2.5px 0; }
+#legend .lg-ic { width: 92px; display: inline-flex; justify-content: center; align-items: center; flex: none; }
+#legend .lg-chip { font-size: 8.5px; font-weight: 700; text-transform: uppercase; line-height: 1.6;
+  border: 1px solid #52525b; background: #27272a; color: #a1a1aa; padding: 0 6px; border-radius: 4px;
+  display: inline-flex; justify-content: center; align-items: center; }
+#legend .lg-chip.live { border-color: rgba(34,211,238,.5); background: rgba(34,211,238,.1); color: #a5f3fc; }
+#legend .lg-chip.mut  { border-color: rgba(167,139,250,.6); background: rgba(167,139,250,.14); color: #ddd6fe; }
+#legend .lg-chip.del  { border-color: rgba(52,211,153,.55); background: rgba(52,211,153,.1); color: #a7f3d0; }
+#legend .lg-dot { width: 8px; height: 8px; border-radius: 50%; }
+#legend .lg-wire { width: 30px; border-top: 2px dashed #71717a; }
+#legend .lg-wire.share { border-color: rgba(167,139,250,.8); }
+#legend .lg-wire.flow  { border-color: #22d3ee; }
+#legend .lg-note { font-size: 11px; color: #a1a1aa; line-height: 1.55; }
+#legend .lg-note b { color: #e4e4e7; }
+
+/* ── misc ──────────────────────────────────────────────────────────────── */
+::selection { background: #3a4a5f; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: #444; border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+.hidden { display: none !important; }
+
+/* ============================================================================
+   BOARD THEME — the visual & colour language of the CURRENT swarm board
+   (mockups only, NOT app code). Every value is lifted from the live source:
+   • web/components/swarm/SwarmView.tsx — canvas bg/dots (:1529), circle ring
+     #3f3f46 / mutual #a78bfa (:1578), skins (:1590-1597), state filters
+     (:1599-1601), drop-hot ring (:1584,1601), ghost opacity (:1603), hover
+     glow (:1620-1625), orbit live dot (:1634), name/chips (:1638-1643),
+     mono count line (:1645), jobCard surface (:1670-1680), ⇌ from chip,
+     shared wires rgba(167,139,250,.28) dashed "5 7" (:1217-1227), live
+     streams cyan dash "7 15" + swarmStream (:1236-1244), drag line (:1283-1288)
+   • web/app/globals.css — body #09090b / fg #e4e4e7 (:7-9), swarmStreamDash
+     (dashoffset -220, 2.8s) (:26-31), swarmOrbit 4.2s (:33-38), swarmBreathe
+     (.45↔.95, 2.6s) (:40-46)
+   • web/components/ui.tsx — STATUS dots: active emerald-400, handoff sky-400,
+     paused zinc-400, completed emerald-500, failed rose-400 (:8-14)
+   • web/lib/workflows.ts — WORKFLOW_META icons (:11-20) + TONE_COLOR hexes (:23-30)
+   Dot-grid spacing stays 24px (not the live 26px) so #canvas zoom scaling in
+   core.js applyView() stays exact.
+   ========================================================================== */
+[data-theme="board"] {
+  --bg-canvas: #0b0b0f;                       /* SwarmView.tsx:1529 */
+  --dot: rgba(255,255,255,.045);              /* SwarmView.tsx:1529 */
+  --bg-node: rgba(9,9,11,.8);                 /* jobCard bg-zinc-950/80 (:1674-1677) */
+  --border-node: #27272a;                     /* jobCard border-zinc-800 */
+  --bg-panel: #131316;                        /* SwarmView.tsx:1594 (archived skin hex) */
+  --bg-panel-2: #101013;                      /* between #0b0b0f and #131316 */
+  --bg-panel-3: #0b0b0e;                      /* ≈ body #09090b (globals.css:7) */
+  --border-panel: #27272a;                    /* zinc-800 */
+  --fg: #e4e4e7;                              /* globals.css:8 */
+  --fg-dim: #a1a1aa;                          /* zinc-400 */
+  --fg-faint: #71717a;                        /* zinc-500 */
+  --sel: #67e8f9;                             /* cyan-300 — SwarmView.tsx:1256,1288 */
+  --link: #71717a;                            /* zinc-500 — neutral handoff chains */
+  --link-share: rgba(167,139,250,.7);         /* SwarmView.tsx:1225 (.28 rest, raised for mock) */
+  --link-active: #22d3ee;                     /* cyan-400 — live streams */
+  --ok: #34d399; --warn: #fbbf24; --bad: #fb7185;
+  --radius: 6px;                              /* jobCard rounded-md */
+}
+
+/* live-app keyframes (globals.css:26-46) — used by board-theme motion */
+@keyframes swarmBreathe { 0%, 100% { opacity: .45; } 50% { opacity: .95; } }
+@keyframes swarmStreamDash { to { stroke-dashoffset: -220; } }  /* period 7+15=22 → -220 = 10 periods */
+@keyframes streamHand { to { stroke-dashoffset: -120; } }       /* period 5+7=12 → -120 = 10 periods */
+
+/* ── canvas ─────────────────────────────────────────────────────────────── */
+[data-theme="board"] #canvas {
+  background-image: radial-gradient(var(--dot) 1px, transparent 1px); /* 1px dots (live: 1px) */
+}
+
+/* ── pinned mutual-swarm top row (iteration 3) ─────────────────────────────
+   Pinned to the TOP of the canvas (always visible — never pans away), the
+   row content scales with the board's zoom (layoutMutrow() in core.js), and
+   a native horizontal scrollbar appears when the row overfills the visible
+   width. Bucket order = creation order (new ones append left→right). */
+#mutrow { position: absolute; top: 0; left: 0; right: 0; z-index: 40; }
+#mutrow[hidden] { display: none; }
+#mutrow-scroll {
+  overflow-x: auto; overflow-y: hidden;
+  background: linear-gradient(180deg, rgba(15,15,19,.92), rgba(15,15,19,.58) 75%, rgba(15,15,19,.16));
+  border-bottom: 1px solid rgba(63,63,70,.55);
+}
+#mutrow-inner { position: relative; transform-origin: 0 0; }
+#mutrow .group .g-head { cursor: default; } /* pinned — not draggable */
+
+/* it.5 — focus view: the pinned strip fades out (top band freed for the framed project) */
+#mutrow { transition: opacity .16s ease, transform .16s ease; }
+#mutrow.strip-hidden { opacity: 0; transform: translateY(-130%); pointer-events: none; }
+
+/* it.5 — focus hint chip (live-swarm hint-bar idiom: “click the bubble, Esc, or
+   empty canvas to close · Esc — close”, SwarmView.tsx:1437-1449) */
+#focushint {
+  position: absolute; top: 10px; left: 12px; z-index: 45;
+  display: flex; align-items: center; gap: 7px;
+  padding: 6px 10px; font-size: 11px; line-height: 1;
+  color: var(--fg-dim); background: rgba(15, 15, 19, .92);
+  border: 1px solid rgba(63, 63, 70, .65); border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
+  max-width: calc(100% - 24px);
+}
+#focushint[hidden] { display: none; }
+#focushint .fh-ico { font-size: 12px; color: #67e8f9; }
+#focushint b { color: var(--fg); font-weight: 600; }
+#focushint .fh-dim { color: var(--fg-faint); }
+#focushint button {
+  font: inherit; font-size: 10.5px; line-height: 1; padding: 3px 8px; cursor: pointer;
+  color: var(--fg-dim); background: transparent;
+  border: 1px solid rgba(63, 63, 70, .75); border-radius: 6px;
+}
+#focushint button:hover { color: var(--fg); border-color: #71717a; }
+
+/* ── groups: the circle's ring + skin, rectangular ───────────────────────── */
+[data-theme="board"] .group.board {
+  border: 3px solid #3f3f46;                                       /* ring #3f3f46 (:1578) */
+  background: radial-gradient(circle at 30% 15%, #1b1b21, #101014 75%); /* skin (:1597) */
+  border-radius: 14px;                                              /* live zone rounded-[14px] (:1555) */
+  box-shadow: none;
+}
+[data-theme="board"] .group.board .g-skin {  /* hover glow (live .glow :1620-1625) */
+  position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  opacity: 0; transition: opacity .18s ease; z-index: 1;
+  box-shadow: 0 0 0 2.5px rgba(161,161,170,.65), 0 0 14px 5px rgba(161,161,170,.38),
+              0 0 30px 10px rgba(212,212,216,.20);
+}
+[data-theme="board"] .group.board:hover .g-skin { opacity: 1; }
+[data-theme="board"] .group.board.mutual {   /* isMutual ring + skin (:1578,:1596) */
+  border-color: #a78bfa;
+  border-style: dashed;                    /* user spec: purple dashed boundary for mutual swarms */
+  background: radial-gradient(circle at 30% 15%, #1c1826, #110f16 75%);
+}
+.group.pinned .g-resize { display: none; } /* C: pinned mutual swarms can't be resized/moved */
+[data-theme="board"] .group.board.mutual .g-skin {
+  box-shadow: 0 0 0 2.5px rgba(196,181,253,.68), 0 0 14px 5px rgba(196,181,253,.40),
+              0 0 30px 10px rgba(237,233,254,.22);
+}
+/* it.14 — SELECTION GLOW (user: "when a project is selected, it needs a soft glow
+   showing its in focus — the same way there is a glow when hovered over"). Same
+   geometry as the hover glow above, in the board's selection accent — CYAN: the
+   live app marks selected bubbles cyan (SwarmView.tsx:1585 skinBg #22d3ee) and the
+   board theme's --sel is cyan-300 #67e8f9. Readable on the zinc canvas, and
+   distinct from the zinc hover (rest), the violet ⇌ bucket ring, green delivered
+   and amber warn. Placed AFTER the mutual variant so it also wins on a selected
+   ⇌ bucket (specificity .mutual.sel .g-skin = 0-6-0 > 0-5-0). */
+[data-theme="board"] .group.board.sel .g-skin,
+[data-theme="board"] .group.board.mutual.sel .g-skin {
+  opacity: 1;
+  box-shadow: 0 0 0 2.5px rgba(103,232,249,.65), 0 0 14px 5px rgba(34,211,238,.40),
+              0 0 30px 10px rgba(34,211,238,.22);
+}
+[data-theme="board"] .group.board.locked {   /* delivered (:1586,:1592,:1600) */
+  border-color: #3f6249;
+  background: radial-gradient(circle at 30% 15%, #131d15, #0f1410 75%);
+  filter: saturate(.9) brightness(.92);
+}
+[data-theme="board"] .group.board.archivedb { /* archived (:1587,:1594,:1599) */
+  border-color: #52525b;
+  background: #131316;
+  filter: saturate(.45) brightness(.82);
+}
+/* “actively working” at project level — live cyan (orbit dot + ● live chip in app) */
+[data-theme="board"] .group.board.active {
+  border-color: rgba(34,211,238,.55);
+  box-shadow: 0 0 0 1px rgba(34,211,238,.3), 0 0 18px rgba(34,211,238,.22);
+}
+/* shared project (members>1) — subtle double halo, zinc (live hover-glow colour) */
+[data-theme="board"] .group.board.shared {
+  box-shadow: 0 0 0 1px rgba(161,161,170,.28), 0 0 0 4px rgba(161,161,170,.12);
+}
+[data-theme="board"] .group.board.shared.active {
+  box-shadow: 0 0 0 1px rgba(161,161,170,.28), 0 0 0 4px rgba(161,161,170,.12), 0 0 18px rgba(34,211,238,.22);
+}
+/* drop target — live isDropHot (:1584,:1601) */
+[data-theme="board"] .group.board.dropok {
+  border-style: solid;
+  border-color: #22d3ee;
+  box-shadow: 0 0 0 6px rgba(34,211,238,.4), 0 0 28px rgba(34,211,238,.6);
+  filter: drop-shadow(0 0 20px rgba(34,211,238,.65));
+}
+[data-theme="board"] .group.board.dim { opacity: .15; } /* live ghost .07 at rest (:1603); .15 keeps search readable */
+[data-theme="board"] .group.board .g-resize { background: linear-gradient(135deg, transparent 50%, #3f3f46 50%); }
+
+/* head + goal row (live face: name 13px semibold + chips + mono 10px zinc-500) */
+[data-theme="board"] .group.board .g-head {
+  background: none; height: 34px; border-radius: 11px 11px 0 0; padding: 0 10px;
+}
+[data-theme="board"] .group.board .g-title { font-size: 14px; font-weight: 600; color: #e4e4e7; }
+[data-theme="board"] .group.board .g-chips { display: inline-flex; gap: 4px; align-items: center; }
+[data-theme="board"] .group.board .g-sub {
+  position: absolute; left: 13px; right: 64px; top: 37px; max-width: none;
+  font-size: 10.5px; color: #71717a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+[data-theme="board"] .group.board .g-sub .mono {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 10px; margin-left: 6px;
+}
+/* status chips — exact live classes (SwarmView.tsx:1640-1643) */
+[data-theme="board"] .group .chip {
+  font-size: 8.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  line-height: 1.55; border: 1px solid #52525b; background: #27272a; color: #a1a1aa;
+  padding: 0 5px; border-radius: 4px; display: inline-flex; align-items: center; gap: 3px;
+}
+[data-theme="board"] .group .chip.live { border-color: rgba(34,211,238,.5); background: rgba(34,211,238,.1); color: #a5f3fc; }
+[data-theme="board"] .group .chip.mut  { border-color: rgba(167,139,250,.6); background: rgba(167,139,250,.14); color: #ddd6fe; }
+[data-theme="board"] .group .chip.del  { border-color: rgba(52,211,153,.55); background: rgba(52,211,153,.1); color: #a7f3d0; }
+[data-theme="board"] .group .chip.arc  { border-color: #52525b; background: #27272a; color: #a1a1aa; }
+[data-theme="board"] .group.board .gbtn { background: rgba(0,0,0,.3); border-color: #3f3f46; color: #a1a1aa; }
+[data-theme="board"] .group.board .gbtn:hover { color: #e4e4e7; border-color: #52525b; }
+[data-theme="board"] .group.board .gsort { background: rgba(0,0,0,.3); border-color: #3f3f46; color: #a1a1aa; }
+[data-theme="board"] .group.board .g-more { background: rgba(9,9,11,.7); color: #a1a1aa; border: 1px solid #27272a; }
+[data-theme="board"] .group.board .g-more.collapsed { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); } /* it.12 */
+
+/* ── nodes: the live jobCard (rounded-md, zinc-800 border, zinc-950/80) ─── */
+[data-theme="board"] .node.board {
+  background: rgba(9,9,11,.8);
+  border: 1px solid #27272a;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.35);
+  padding: 6px 8px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+[data-theme="board"] .node.board .b-row { display: flex; gap: 6px; align-items: center; min-height: 16px; line-height: 1.3; }
+[data-theme="board"] .node.board .b-r1 { align-items: flex-start; }
+[data-theme="board"] .node.board .b-icon { font-size: 12px; width: 15px; text-align: center; flex: none; line-height: 1.5; }
+[data-theme="board"] .node.board .b-title {
+  flex: 1; font-size: 12px; font-weight: 600; color: #e4e4e7; line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+[data-theme="board"] .node.board .b-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-top: 2px; }
+[data-theme="board"] .node.board .b-k { color: #71717a; width: 52px; flex: none; font-size: 10.5px; }
+[data-theme="board"] .node.board .b-v { color: #d4d4d4; flex: 1; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-theme="board"] .node.board .b-share { color: #c4b5fd; font-size: 10.5px; }
+[data-theme="board"] .node.board .b-share b { color: #ddd6fe; font-weight: 700; }
+/* “actively working” at job level — live ● chip language + swarmBreathe (globals.css:40) */
+[data-theme="board"] .node.board .b-live {
+  margin-top: 1px; align-self: flex-start;
+  font-size: 8.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  color: #a5f3fc; background: rgba(34,211,238,.1); border: 1px solid rgba(34,211,238,.5);
+  padding: 0 6px; border-radius: 4px; display: inline-flex; gap: 4px; align-items: center; line-height: 1.6;
+}
+[data-theme="board"] .node.board .b-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: #22d3ee; box-shadow: 0 0 6px rgba(34,211,238,.8); }
+[data-theme="board"] .node.board.active {
+  border-color: rgba(34,211,238,.55);
+  box-shadow: 0 0 0 1px rgba(34,211,238,.3), 0 0 16px rgba(34,211,238,.25);
+}
+[data-theme="board"] .node.board.active .b-live { animation: swarmBreathe 2.6s ease-in-out infinite; }
+/* shared-in from a bucket — live fromMutual chip (:1675) */
+[data-theme="board"] .node.board.sharedin {
+  border-width: 1.5px; border-color: rgba(167,139,250,.85); background: rgba(167,139,250,.05);
+}
+
+/* ── wires — live shared (violet, dashed 5 7) / stream (cyan, 7 15, animated) ── */
+[data-theme="board"] #wires path.hand {
+  stroke: #71717a; stroke-dasharray: 5 7; animation: streamHand 2.8s linear infinite;
+}
+[data-theme="board"] #wires path.share { stroke: rgba(167,139,250,.7); stroke-dasharray: 5 7; }
+[data-theme="board"] #wires path.flow {
+  stroke: #22d3ee; stroke-dasharray: 7 15;
+  animation: swarmStreamDash 2.8s linear infinite;
+  filter: drop-shadow(0 0 5px rgba(34,211,238,.6));
+}
+
+/* ── dock cards (incoming queue) in the jobCard language ─────────────────── */
+[data-theme="board"] .dcard.board { padding: 6px 8px; }
+[data-theme="board"] .dcard.board .d-r1 { display: flex; gap: 6px; align-items: flex-start; }
+[data-theme="board"] .dcard.board .d-r1 .b-icon { font-size: 12px; line-height: 1.5; flex: none; width: 15px; text-align: center; }
+[data-theme="board"] .dcard.board .d-r1 .t { margin: 0; flex: 1; font-size: 11.5px; font-weight: 600; line-height: 1.35; }
+[data-theme="board"] .dcard.board .d-r1 .dot { margin-top: 3px; width: 7px; height: 7px; }
+[data-theme="board"] .dcard.board .d-r2 { display: flex; gap: 6px; align-items: center; font-size: 10px; color: #71717a; margin-top: 3px; }
+[data-theme="board"] .dcard.board .d-r2 .chip {
+  border: 1px solid #3f3f46; border-radius: 4px; padding: 0 5px; font-size: 8.5px;
+  background: rgba(255,255,255,.04); color: #a1a1aa; text-transform: uppercase; letter-spacing: .04em; font-weight: 600;
+}
+
+/* ── chrome (header/tabs/popovers/toasts/hint) re-tinted to the board ────── */
+[data-theme="board"] .mock-badge { background: rgba(34,211,238,.1); color: #67e8f9; border: 1px solid rgba(34,211,238,.4); }
+[data-theme="board"] .tabs button.on { background: #1f1f23; color: #e4e4e7; }
+[data-theme="board"] .tbtn:hover { color: #e4e4e7; border-color: #3f3f46; }
+[data-theme="board"] .tbtn.on { color: #67e8f9; border-color: rgba(34,211,238,.45); background: rgba(34,211,238,.12); }
+[data-theme="board"] #dock .d-head .cnt, [data-theme="board"] #rail .r-head .cnt { background: #1f1f23; color: #d4d4d4; }
+[data-theme="board"] #ctx { border-color: #27272a; }
+[data-theme="board"] #ctx .ci:hover { background: #1f1f23; }
+[data-theme="board"] #ctx .sep { background: #27272a; }
+[data-theme="board"] .pop { border-color: #27272a; }
+[data-theme="board"] .pop input[type=text] { border-color: #3f3f46; }
+[data-theme="board"] .pop .mem:hover { background: #1f1f23; }
+[data-theme="board"] .pop .mem .role { border-color: #3f3f46; }
+[data-theme="board"] .btn { border-color: #3f3f46; background: #1f1f23; }
+[data-theme="board"] .btn:hover { background: #27272a; }
+[data-theme="board"] .toast { background: #131316; border-color: #27272a; }
+[data-theme="board"] .i-sec .goal { border-color: #27272a; }
+[data-theme="board"] #minimap { background: rgba(9,9,11,.85); border-color: #27272a; }
+[data-theme="board"] #hintbar { background: #101013; border-top: 1px solid #27272a; color: #a1a1aa; }
+[data-theme="board"] #hintbar b { color: #e4e4e7; }
+[data-theme="board"] #hintbar .x { color: #52525b; }
+[data-theme="board"] ::selection { background: rgba(34,211,238,.28); }
+[data-theme="board"] ::-webkit-scrollbar-thumb { background: #3f3f46; }

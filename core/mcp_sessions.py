@@ -156,6 +156,11 @@ def move_job(db: Session, user: m.User, job_id: str, project: str) -> m.Job:
         if target is not None:
             if target.delivered:
                 raise ServiceError(409, f"project {name!r} is delivered (locked) — restore it before moving work into it")
+            if target.archived:
+                # 2026-11-30, user rule (served protocol MD rev 2): archived boards
+                # are shelved — moving work in makes it invisible from the active
+                # board and the unsorted tray, so refuse like delivered.
+                raise ServiceError(409, f"project {name!r} is archived — unarchive it before moving work into it, or move it into an active project (or clear the assignment for the unsorted tray)")
             if target.kind == "project":
                 for l in list(db.scalars(select(m.JobLink).where(m.JobLink.job_id == job.id)).all()):
                     db.delete(l)  # move breaks links — the job is now used by ONE project

@@ -78,19 +78,61 @@ export type InviteCodeView = {
   status: "active" | "used" | "expired";
 };
 // One settings row, either tier (core/settings.py views): effective value + provenance.
+// `value`/`default` are usually scalar — the `password_policy` row (plan §5.4)
+// carries a small object {min_length, require_upper, require_digit, require_symbol}.
 export type SettingRow = {
   key: string;
-  value: boolean | number | string;
+  value: boolean | number | string | Record<string, boolean | number>;
   source: "env" | "saved";
-  default: boolean | number | string;
+  default: boolean | number | string | Record<string, boolean | number>;
 };
-export type TokenView = {
+// Server-served protocol MD (docs/skill-serving-plan.md) — current view + audit row.
+// `source`: "db" = an admin revision exists (source of truth); "file" = the repo
+// seed (docs/skill/dokkaebi-skill.md) is being served as fallback.
+export type SkillRuleView = {
+  version: string;
+  revision: number;
+  updated: string;
+  updated_by: string;
+  action: string; // created | updated | reset | seed
+  size: number;
+  content: string;
+  source: "db" | "file";
+};
+export type SkillRuleHistoryRow = {
+  version: string;
+  revision: number;
+  updated: string;
+  updated_by: string;
+  action: string;
+  size: number;
+};
+// MCP CLIENT token metadata (docs/auth-redesign-plan.md §4.3) — NON-EXPIRING,
+// revocable; keys are stored sha256-only, the raw value is returned exactly
+// once at mint and never appears in any list response.
+export type McpTokenView = {
   id: string;
-  created_at: string;
+  created_at: string | null;
   last_used_at: string | null;
-  subject: string; // "user:<username>" | "agent:<agent_name>" — who it was issued to
-  agent_name: string | null;
-  expires_at: string | null; // null = legacy long-lived (pre-TTL rows)
+};
+// Admin on-behalf token revocation audit (token_revocations table, plan §4.4).
+export type TokenRevocationView = {
+  id: string;
+  token_id: string;
+  username: string; // snapshot of the owner's username at revocation time
+  token_type: string; // "mcp" | "user"
+  revoked_by: string; // minting admin's user id
+  revoked_by_username: string | null;
+  reason: string; // REQUIRED at revocation time
+  via_view_as: boolean; // the action came through the view-as carve-out
+  revoked_at: string | null;
+};
+// Deployment password policy (plan §5.4) — public endpoint, no secrets.
+export type PasswordPolicy = {
+  min_length: number;
+  require_upper: boolean;
+  require_digit: boolean;
+  require_symbol: boolean;
 };
 export type AgentCredentialView = {
   agent_id: string;
@@ -182,6 +224,39 @@ export type ProjectSummaryMeta = {
   job_count: number; event_count: number; created_by: string; created_at: string;
 };
 export type ProjectSummary = ProjectSummaryMeta & { markdown: string };
+// ---- Reporting area (docs/reporting-area-plan.md) — AI-summary delegation ----
+// One row of the per-project report feed — `feed_view` (core/reporting.py).
+// Append-only, no delete endpoint: requested → in_progress → fed (| failed | stalled).
+// `details` is the agent's free dict ({done, in_progress, next, risks}) — typed loose
+// (dict, or a JSON string) because the shape is model-authored, not schema-bound.
+export type ReportFeedEntry = {
+  id: string;
+  project_id: string;
+  window: string; // "custom" — the range is user-selected (range_from/range_to)
+  range_from: string | null;
+  range_to: string | null;
+  level: string; // "ludicrous" — the input record the model summarized
+  state: "requested" | "in_progress" | "fed" | "failed" | "stalled";
+  requester: string;
+  source_report_id: string | null; // the archived ludicrous record → "view full record ↗"
+  agent_id: string | null; // set on feed-in (attribution — resolve via me.agents)
+  model: string | null; // e.g. "lmstudio:bionic" — the model that summarized
+  producing_job_id: string | null; // the surface-scoped job — hidden from the work board
+  headline: string | null; // one sentence (≤ 300)
+  details: Record<string, string> | string | null;
+  tokens_in: number | null;
+  tokens_out: number | null;
+  cost_usd: number | null;
+  template: string | null; // reserved — custom MD (wired, disabled; later phase)
+  created_at: string;
+  fed_at: string | null;
+};
+// POST /projects/{name}/ai-summary 201 — feed_view + the request's provenance.
+export type AiSummaryRequestResult = ReportFeedEntry & {
+  job_id: string;
+  job_surface: string; // "reporting" — the hidden-from-board scope
+  source_report: ProjectSummary;
+};
 export type Project = ProjectMeta & ProjectBoard & ProjectAudit & {
   name: string;
   goal_history: GoalHistoryEntry[];
@@ -276,7 +351,9 @@ async function req<T>(path: string, opts: RequestInit = {}, auth = true): Promis
 export const api = {
   me: () => req<Me>("/api/v1/users/me"),
   // ---- invite-code auth (docs/mockups/invite-codes/README.md) ----
-  // login: 401 uniform · 403 "password change required" (no token) · 409 while a valid token exists
+  // login: 401 uniform (unknown user / no password / wrong password) · 403
+  // "password change required" (no token issued). No 409 — session tokens
+  // coexist (docs/auth-redesign-plan.md §3; the one-live-token rule is gone).
   login: (username: string, password: string) =>
     req<{ username: string; token: string }>(
       "/api/v1/login",
@@ -377,6 +454,28 @@ export const api = {
   summaryGet: (name: string, id: string) =>
     req<ProjectSummary>(`/api/v1/projects/${encodeURIComponent(name)}/summaries/${id}`),
 
+  // ---- Reporting area (docs/reporting-area-plan.md) — AI-summary delegation ----
+  // The user's MCP agent does the summarizing (its own LLM, no API key in the
+  // worker): the request is pulled from report_requests_pending, the ludicrous
+  // record condensed, and report_feed_submit feeds the summary back. The
+  // producing job is surface-scoped — hidden from the work board, auditable
+  // via the job detail view. "Start" never blocks (async, decision 2).
+  aiSummary: (name: string, opts: { range_from: string; range_to: string; agent_id?: string }) =>
+    req<AiSummaryRequestResult>(`/api/v1/projects/${encodeURIComponent(name)}/ai-summary`, {
+      method: "POST",
+      body: JSON.stringify({
+        range_from: opts.range_from, // ISO 8601 — user-selected timeframe (smallest span 1 h)
+        range_to: opts.range_to,
+        ...(opts.agent_id ? { agent_id: opts.agent_id } : {}),
+      }),
+    }),
+  reportFeed: (name: string, limit = 50) =>
+    req<{ feed: ReportFeedEntry[] }>(`/api/v1/projects/${encodeURIComponent(name)}/report-feed?limit=${limit}`),
+  reportFeedGet: (name: string, id: string) =>
+    req<ReportFeedEntry & { source_report: ProjectSummary | null }>(
+      `/api/v1/projects/${encodeURIComponent(name)}/report-feed/${id}`,
+    ),
+
   // ---- Swarm v2 (docs/swarm-v2.md) — board state, shared links, hard delete ----
   // Archive a circle (active -> archived); optional merged_into records a merge
   // into a same-kind active target (project->project, mutual->mutual; Q2).
@@ -442,8 +541,18 @@ export const api = {
   putMySettings: (payload: Record<string, boolean | number | string | null>) =>
     req<{ settings: SettingRow[] }>("/api/v1/settings", { method: "PUT", body: JSON.stringify(payload) }),
   adminSettings: () => req<{ settings: SettingRow[] }>("/api/v1/admin/settings"),
-  putAdminSettings: (payload: Record<string, boolean | number | string | null>) =>
+  // `password_policy` is the object-valued row (plan §5.4) — partial objects
+  // accepted server-side (omitted keys → defaults, core/settings.py).
+  putAdminSettings: (payload: Record<string, boolean | number | string | Record<string, boolean | number> | null>) =>
     req<{ settings: SettingRow[] }>("/api/v1/admin/settings", { method: "PUT", body: JSON.stringify(payload) }),
+
+  // ---- skill rules (docs/skill-serving-plan.md) — the server-served protocol MD ----
+  // READABLE by every workspace; writes are admin tier (append-only revisions).
+  skillRules: () => req<SkillRuleView>("/api/v1/admin/skill-rules"),
+  putSkillRules: (content_md: string) =>
+    req<SkillRuleView>("/api/v1/admin/skill-rules", { method: "PUT", body: JSON.stringify({ content_md }) }),
+  resetSkillRules: () => req<SkillRuleView>("/api/v1/admin/skill-rules/reset", { method: "POST" }),
+  skillRulesHistory: (limit = 20) => req<{ history: SkillRuleHistoryRow[] }>(`/api/v1/admin/skill-rules/history?limit=${limit}`),
 
   // ---- SQL browser (/sql) — read-only, admin-gated ----
   sqlTables: () => req<{ tables: SqlTable[] }>("/api/v1/sql/tables"),
@@ -455,10 +564,22 @@ export const api = {
       body: JSON.stringify({ sql, limit }),
     }),
 
-  // PATs — keys are stored hashed; the raw value is returned exactly once on issue
-  tokens: () => req<{ tokens: TokenView[] }>("/api/v1/tokens"),
-  issueToken: () => req<{ token: string }>("/api/v1/tokens", { method: "POST" }),
-  revokeToken: (id: string) => req<{ ok: boolean }>(`/api/v1/tokens/${id}`, { method: "DELETE" }),
+  // ---- MCP tokens (docs/auth-redesign-plan.md §4.3) — the raw key is
+  // returned EXACTLY ONCE at mint; lists are metadata only.
+  mcpTokens: () => req<{ tokens: McpTokenView[] }>("/api/v1/mcp-tokens"),
+  createMcpToken: () => req<{ token: string }>("/api/v1/mcp-tokens", { method: "POST" }),
+  revokeMcpToken: (id: string) => req<{ ok: boolean }>(`/api/v1/mcp-tokens/${id}`, { method: "DELETE" }),
+  // ---- admin on-behalf token revocation (plan §4.4) — reason REQUIRED;
+  // from a view-as session the target must be the workspace being viewed.
+  adminRevokeUserToken: (userId: string, tokenId: string, reason: string) =>
+    req<{ revoked: boolean; token_id: string; reason: string; via_view_as: boolean; revoked_by: string }>(
+      `/api/v1/admin/users/${userId}/tokens/${tokenId}`,
+      { method: "DELETE", body: JSON.stringify({ reason }) },
+    ),
+  adminTokenRevocations: (userId: string) =>
+    req<{ username: string; revocations: TokenRevocationView[] }>(`/api/v1/admin/users/${userId}/token-revocations`),
+  // public (no auth) — the login screen shows the requirement as a hint
+  passwordPolicy: () => req<{ policy: PasswordPolicy }>("/api/v1/password-policy", {}, false),
   search: (query: string) =>
     req<{ results: SearchRow[] }>("/api/v1/search", {
       method: "POST",

@@ -6,6 +6,7 @@ from . import models as m
 from .schemas import SearchParams
 from .agents import _agent_for_user
 from .common import ServiceError
+from .common import SURFACE_WORK
 from .jobs import _job_for_user
 from .views import _event_view
 
@@ -52,7 +53,13 @@ def search(db: Session, user: m.User, p: SearchParams) -> list[dict]:
         .join(m.Job, m.Job.id == m.Event.job_id)
         .join(m.Agent, m.Agent.id == m.Job.agent_id)
         .join(m.User, m.User.id == m.Job.user_id)
-        .where(m.Job.user_id == user.id)
+        # surface filter = the same single rule as the board listings
+        # (docs/reporting-area-plan.md §3): reporting-surface jobs stay out of
+        # search-based discovery (REST /search AND the agent's context_search —
+        # they are not filed as work). They remain fully reachable BY ID:
+        # GET /jobs/{id}, job_log, context_get, the reporting feed's
+        # producing_job_id.
+        .where(m.Job.user_id == user.id, m.Job.surface == SURFACE_WORK)
     )
 
     text_hits = [

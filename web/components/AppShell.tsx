@@ -24,7 +24,7 @@ type Shell = {
   folderF: string; // "all" | folder name — the applied filter, defaults to everything
   selected: string | null; // last item actually clicked in the rail (null until then)
   setFolderF: (name: string) => void;
-  view: SwarmMode; // swarm | board surface preference (lifted here: it drives rail visibility)
+  view: SwarmMode; // grid (default) | swarm | board surface preference (lifted here: it drives rail visibility)
   setView: (v: SwarmMode) => void;
   refresh: () => Promise<void>;
   err: string;
@@ -45,9 +45,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Standalone surfaces — no folder rail: the Admin console (Proposal B)
   // and the SQL browser (/sql, phpMyAdmin-style table/query tool).
   const isStandalone = pathname.startsWith("/admin") || pathname.startsWith("/sql");
-  // The swarm surface is full-bleed: its own unsorted tray replaces the
-  // containers rail, so the rail is hidden on the board page in swarm mode.
-  const [view, setViewState] = useState<SwarmMode>("swarm");
+  // The swarm + grid surfaces are full-bleed: their own unsorted tray replaces
+  // the containers rail, so the rail is hidden on the board page in those modes.
+  // grid is the default surface (deployment decision 1, 2026-11-30).
+  const [view, setViewState] = useState<SwarmMode>("grid");
   useEffect(() => {
     const s = loadSwarm(); // saved pref applied after mount (hydration-safe)
     if (s.view) setViewState(s.view);
@@ -56,7 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setViewState(v);
     saveSwarm({ view: v });
   }, []);
-  const swarmMode = pathname === "/" && view === "swarm";
+  const fullBleed = pathname === "/" && (view === "swarm" || view === "grid");
   const [me, setMe] = useState<Me | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [sessions, setSessions] = useState<MCPSession[]>([]);
@@ -132,7 +133,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
           <div className="flex min-h-0 flex-1">
-            {!isStandalone && !swarmMode && (
+            {!isStandalone && !fullBleed && (
               <Sidebar
                 folders={folders}
                 jobs={jobs}

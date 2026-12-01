@@ -25,10 +25,12 @@ def _per_request_token() -> str | None:
 class DokkaebITokenVerifier:
     """Bearer validation for the streamable-HTTP transport (limitation #5).
 
-    Accepts exactly what REST and stdio already accept — a valid workspace token from
-    `POST /api/v1/users`. Returning None fails closed: RequireAuthMiddleware answers
-    401 + WWW-Authenticate before anything runs, so an invalid token can never reach a
-    tool handler or a session row.
+    Accepts exactly the MCP-surface credentials (docs/auth-redesign-plan.md
+    §8.1): `mcp` tokens (dashboard MCP panel) and `agent` tokens (Option B).
+    Dashboard SESSION tokens (kind `user`) and view_as sessions are REST-only
+    → None here fails closed: RequireAuthMiddleware answers 401 +
+    WWW-Authenticate before anything runs, so a refused token can never reach
+    a tool handler or a session row.
     """
 
     async def verify_token(self, token: str):
@@ -38,6 +40,11 @@ class DokkaebITokenVerifier:
             with SessionLocal() as db:
                 principal = service.authenticate(db, token)
         except Exception:  # unknown / revoked / expired token → unauthenticated
+            return None
+        if principal.kind not in ("mcp", "agent"):
+            # Surface separation (docs/auth-redesign-plan.md §8.1): session +
+            # view_as tokens are REST-only — a leaked dashboard session token
+            # can no longer act as an MCP client.
             return None
         if principal.kind == "agent" and principal.agent is not None:
             # Agent token (Option B): short-lived, minted from the agent's long-lived

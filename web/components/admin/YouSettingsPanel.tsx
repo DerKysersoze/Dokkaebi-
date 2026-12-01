@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import type { SettingRow } from "../../lib/api";
+import { loadSwarm, saveSwarm, type SwarmView } from "../../lib/swarm";
 import { inputCls, NumField, SectionError, SetRow, SourceChip, Tier, Toggle } from "./ui";
 
 export function YouSettingsPanel({
@@ -11,6 +13,19 @@ export function YouSettingsPanel({
   setMyRows: React.Dispatch<React.SetStateAction<SettingRow[]>>;
   err: Record<string, string>;
 }) {
+  /* Swarm surface (deployment decision 4: the toggle lives in Admin for now).
+     Per-browser preference in localStorage (lib/swarm.ts) — no server round-trip;
+     AppShell reads it at mount, so it applies at the next board open. */
+  const [surface, setSurface] = useState<SwarmView>("grid"); // grid is the default
+  useEffect(() => {
+    const s = loadSwarm();
+    if (s.view) setSurface(s.view);
+  }, []);
+  const changeSurface = (v: SwarmView) => {
+    setSurface(v);
+    saveSwarm({ view: v });
+  };
+
   return (
     <>
       <section id="board" className="mb-7 scroll-mt-6">
@@ -20,6 +35,17 @@ export function YouSettingsPanel({
         </div>
         <h2 className="mt-1 mb-3 text-[15px] font-semibold text-zinc-100">How the board opens for you — remembered between logins</h2>
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 py-1">
+          <SetRow title="Swarm surface" desc="How the work board opens: the new grid (approved mockup-C style, default), the swarm circles, or the classic board. Per-browser — applies at the next board open.">
+            <select
+              value={surface}
+              onChange={(e) => changeSurface(e.target.value as SwarmView)}
+              className={inputCls}
+            >
+              <option value="grid">grid (new · default)</option>
+              <option value="swarm">swarm (circles)</option>
+              <option value="board">board (classic)</option>
+            </select>
+          </SetRow>
           <SetRow title="Default status filter" desc="What the board opens on. (Saved now; the board will read it at open.)">
             <select
               value={String(myBy.board_default_filter?.value ?? "")}

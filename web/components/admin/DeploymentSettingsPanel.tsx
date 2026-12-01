@@ -1,15 +1,28 @@
 import type { SettingRow } from "../../lib/api";
 import { ChainEditor, NumField, SectionError, SetRow, SourceChip, Tier, Toggle } from "./ui";
 
+const DEFAULT_POLICY = { min_length: 8, require_upper: false, require_digit: false, require_symbol: false };
+
 export function DeploymentSettingsPanel({
   admBy, isAdmin, putAdmin, setAdmRows, err,
 }: {
   admBy: Record<string, SettingRow>;
   isAdmin: boolean;
-  putAdmin: (key: string, value: boolean | number | string | null, revert?: () => void) => Promise<void>;
+  putAdmin: (key: string, value: boolean | number | string | Record<string, boolean | number> | null, revert?: () => void) => Promise<void>;
   setAdmRows: React.Dispatch<React.SetStateAction<SettingRow[]>>;
   err: Record<string, string>;
 }) {
+  // password_policy (docs/auth-redesign-plan.md §5.4) — the one object-valued
+  // row. The validator accepts partial objects (omitted keys → defaults), but
+  // we always commit the FULL object so the UI is the single source of truth.
+  const policy = (admBy.password_policy?.value ?? DEFAULT_POLICY) as Record<string, boolean | number>;
+  const commitPolicy = (patch: Record<string, boolean | number>) => {
+    const next = { ...policy, ...patch };
+    putAdmin("password_policy", next, () =>
+      setAdmRows((r) => r.map((x) => (x.key === "password_policy" ? { ...x, value: policy } : x))),
+    );
+  };
+
   return (
     <>
       {!isAdmin && (
@@ -27,14 +40,40 @@ export function DeploymentSettingsPanel({
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">Access & signup</span>
           <Tier kind="admin" />
         </div>
-        <h2 className="mt-1 mb-3 text-[15px] font-semibold text-zinc-100">Who can create a workspace at all</h2>
+        <h2 className="mt-1 mb-3 text-[15px] font-semibold text-zinc-100">Who can create a workspace at all — and what their password must look like</h2>
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 py-1">
           <SetRow title="Open signup" desc="Anyone can create a workspace + token (test mode). Off ⇒ login-only once real auth lands." disabled={!isAdmin}>
             <Toggle on={!!admBy.allow_open_signup?.value} onChange={(v) => putAdmin("allow_open_signup", v)} disabled={!isAdmin} />
             {admBy.allow_open_signup && <SourceChip row={admBy.allow_open_signup} />}
           </SetRow>
+          <SetRow
+            title="Password policy"
+            desc="Enforced when a password is set, changed, or reset (docs/auth-redesign-plan.md §5.4). Default: min 8 characters, no character-class requirements. Applies at set time only — existing passwords are never re-validated."
+            disabled={!isAdmin}
+          >
+            <NumField
+              value={Number(policy.min_length ?? 8)}
+              min={8}
+              max={64}
+              unit="min chars"
+              disabled={!isAdmin}
+              onCommit={(v) => commitPolicy({ min_length: v })}
+            />
+            {([
+              ["uppercase", "require_upper"],
+              ["digit", "require_digit"],
+              ["symbol", "require_symbol"],
+            ] as [string, string][]).map(([label, key]) => (
+              <span key={key} className="flex items-center gap-1.5">
+                <span className="text-[11px] text-zinc-500">{label}</span>
+                <Toggle on={!!(policy[key] as boolean)} onChange={(v) => commitPolicy({ [key]: v })} disabled={!isAdmin} />
+              </span>
+            ))}
+            {admBy.password_policy && <SourceChip row={admBy.password_policy} />}
+          </SetRow>
         </div>
         <SectionError msg={err["allow_open_signup"]} />
+        <SectionError msg={err["password_policy"]} />
       </section>
 
       <section id="models" className="mb-7 scroll-mt-6">
@@ -86,25 +125,10 @@ export function DeploymentSettingsPanel({
         <SectionError msg={err["reaper_idle_seconds"]} />
       </section>
 
-      <section id="tokens-auth" className="mb-7 scroll-mt-6">
-        <div className="mb-1 flex items-center gap-2.5">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">Tokens & auth</span>
-          <Tier kind="admin" />
-        </div>
-        <h2 className="mt-1 mb-3 text-[15px] font-semibold text-zinc-100">How long issued tokens live — user logins and agent mints alike</h2>
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 py-1">
-          <SetRow title="Never expire" desc="Newly issued tokens (user + agent alike) live until rotated or revoked — minted with no expiry. Already-issued tokens keep their own expiry. While on, the TTL below is ignored." disabled={!isAdmin}>
-            <Toggle on={!!admBy.tokens_never_expire?.value} onChange={(v) => putAdmin("tokens_never_expire", v)} disabled={!isAdmin} />
-            {admBy.tokens_never_expire && <SourceChip row={admBy.tokens_never_expire} />}
-          </SetRow>
-          <SetRow title="Token TTL" desc="Newly issued tokens expire after this (default 1 h). Already-issued tokens keep their own expiry; expiry is enforced at auth, the worker purges the rows." disabled={!isAdmin || !!admBy.tokens_never_expire?.value}>
-            <NumField value={Number(admBy.token_ttl_seconds?.value ?? 3600)} min={60} max={2592000} unit="sec" disabled={!isAdmin || !!admBy.tokens_never_expire?.value} onCommit={(v) => putAdmin("token_ttl_seconds", v, () => setAdmRows((r) => r.map((x) => x.key === "token_ttl_seconds" ? { ...x, value: Number(admBy.token_ttl_seconds?.value ?? 3600) } : x)))} />
-            {admBy.token_ttl_seconds && <SourceChip row={admBy.token_ttl_seconds} />}
-          </SetRow>
-        </div>
-        <SectionError msg={err["tokens_never_expire"]} />
-        <SectionError msg={err["token_ttl_seconds"]} />
-      </section>
+      {/* The old "Tokens & auth" section (token_ttl_seconds + tokens_never_expire)
+          was removed with the rotation machinery (docs/auth-redesign-plan.md §5.6):
+          session + MCP tokens do not expire; the env DOKKAEBI_TOKEN_TTL_SECONDS
+          remains solely as the Option B agent-token TTL default. */}
 
       <section id="storage" className="mb-7 scroll-mt-6">
         <div className="mb-1 flex items-center gap-2.5">

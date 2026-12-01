@@ -47,26 +47,32 @@ Open the dashboard URL (e.g. `http://localhost:3000`):
 - **First time** — you were given an invite code (`DOK-XXXXX-…`): choose **create
   account**, enter your **username + password + invite code**. One code = one
   workspace; the code is consumed when you register (or after 7 days).
-- **Every time after** — sign in with **username + password**. While a valid token
-  still exists, signing in again returns a *409* — that's by design (one live token
-  per user); just use your existing session/token, or ask your admin to rotate it.
+- **Every time after** — sign in with **username + password**. Signing in again
+  never kills an existing session — tokens coexist, so a fresh login just issues
+  another valid token while the old one keeps working until it expires.
 - The login screen also accepts a **raw token** (`dkb_…`) directly if your admin
   hands one to you (ops path).
 
-Once in, the **board** (top right: **swarm / board** toggle) is your main surface —
+Once in, the **board** (top right: **grid / board** toggle) is your main surface —
 [§6](#6-using-the-dashboard) and [§7](#7-project-bubbles--mutual-swarms).
 
 ![Login screen — sign in, create account with an invite code, or paste a token](screenshots/login.png)
 
-*The login screen — **Sign in** (username + password), **Create account** (first time,
-with your admin's invite code), or paste an existing `dkb_…` token.*
+*The login screen — **Sign in** (username + password), or paste an existing
+`dkb_…` token (ops path).*
+
+![Create account — username, password, and your admin's invite code](screenshots/register.png)
+
+**Create account** — first time only: username + password + your admin's one-time
+invite code.
 
 ---
 
 ## 3. Install the Dokkaebi skill (the MD)
 
-The skill is the folder `skill/dokkaebi/` in this repo — or the ready bundle
-`dokkaebi-skill.zip` (it unzips to the same folder). It contains:
+The skill ships as the ready bundle **`dokkaebi-skill.zip`** (repo root) — it
+unzips to the folder below. (Its source lives in [`docs/skill/`](skill/) if you
+want to read or edit the MD directly.) It contains:
 
 ```
 dokkaebi/
@@ -76,8 +82,8 @@ dokkaebi/
 
 ### LM Studio (Bionic) — recommended
 
-1. Copy the `dokkaebi` folder (from the repo's `skill/dokkaebi/`, or extract
-   `dokkaebi-skill.zip`) into LM Studio's skills folder:
+1. Extract **`dokkaebi-skill.zip`** (repo root) and copy the `dokkaebi` folder
+   into LM Studio's skills folder:
 
    ```
    %USERPROFILE%\.lmstudio\skills\dokkaebi\SKILL.md
@@ -193,25 +199,40 @@ Every MCP tool has a 1:1 REST endpoint — see the table in the
 
 ## 5. What you get in the dashboard
 
-- **Board (at a glance)** — live job cards: type badge, one-line outcome, status,
-  progress, agent + model, cost, last activity, "via …" (which client/app it came
-  from). Filters (status / agent / workflow / search) + full-text and **semantic**
-  work-log search.
+- **Board (at a glance)** — three surfaces over the same live data: **grid**
+  (default), **board** (classic cards), and **swarm** (bubbles, next section).
+  Every job shows type badge, one-line outcome, status, progress, agent + model,
+  cost, last activity, "via …" (which client/app it came from). Filters
+  (status / agent / workflow / search) + full-text and **semantic** work-log
+  search.
 - **Job page** — the full timeline (decisions, tool calls, errors, artifacts),
   **in-house code review** (approve / request changes / reject + comments), the
   **handoff chain** with each `context.md` + diff, and resume instructions.
+- **Reporting area** (`/reporting`) — per-project **AI-summary reports**: pick a
+  timeframe, the agent does the summarizing (you never block on it), and entries
+  arrive live in an append-only **report feed**. The full structured record is
+  archived with every report — viewable and exportable (`.md` / `.json` / print).
 - **MCP sessions strip** — which client connected, when, and what it produced.
-- **Swarm view** — project bubbles & mutual swarms (next section).
 
-![The at-a-glance board with live job cards](screenshots/board.png)
+![The at-a-glance board in grid view with project cards](screenshots/board.png)
 
-*The board — one card per job: type, status, digest, agent + model, cost, last
-activity, and which client it came from. Live-updating via WebSocket.*
+*The board — grid view by default (top-right toggle: **grid / board**; swarm is
+set in ⚙ admin → You → Board & display). Live-updating via WebSocket.*
 
-![Job page — timeline, phases, code review, handoff](screenshots/job.png)
+![Job page — timeline, events, code review, handoff](screenshots/job.png)
 
 *The job page — the full timeline (phases + events), deliverables & code review,
 and the handoff chain.*
+
+![Job page — code review with the proposed diff](screenshots/code-review.png)
+
+**Code review** — the proposed change as a diff, approve / request changes /
+reject.
+
+![Reporting area — projects on the left, the report feed on the right](screenshots/reporting.png)
+
+*The reporting area — pick a project and timeframe, start an AI-summary report;
+entries arrive live in the append-only feed.*
 
 ---
 
@@ -231,8 +252,9 @@ and the handoff chain.*
 
 ## 7. Project bubbles & mutual swarms
 
-The **swarm view** (top-right **swarm / board** toggle) is the project-level
-picture: a canvas of **bubbles**, each one a container of work. There are two kinds.
+The **swarm view** (one of the three board surfaces — pick it in ⚙ admin → You →
+**Board & display**) is the project-level picture: a canvas of **bubbles**, each
+one a container of work. There are two kinds.
 
 ![Swarm view — project bubbles and a mutual-swarm bucket on the canvas](screenshots/swarm.png)
 
@@ -354,8 +376,7 @@ Archived swarms**.
 
 | Symptom | What it means / fix |
 |---|---|
-| **409 on sign-in** | A live token already exists for your account (one-live-token rule). Use your existing token, or ask your admin to rotate it (old key dies, fresh one issued). |
-| **401** | Wrong password, or a legacy account with no password (use your token), or an expired token — sign in again / ask admin. |
+| **401** | Wrong password, or a legacy account with no password (use your token), or an expired/revoked token — sign in again / ask admin to mint a fresh one. |
 | **403 "password change required"** | Set a new password (login screen) before you'll get a token. |
 | Agent isn't reporting | (1) skill folder in the skills dir? (2) MCP server configured (this guide §4)? (3) server up — ask admin. (4) new session? (skill is read at session start). |
 | `dok.cmd` error: token not set | Put `DOKKAEBI_TOKEN` or the `mcp-host.env` credential pair next to it (§4 Option A). |
@@ -367,7 +388,4 @@ Archived swarms**.
 ## More reading
 
 - [SETUP-ADMIN.md](SETUP-ADMIN.md) — running the server, users, tokens, agent credentials
-- [swarm-v2.md](swarm-v2.md) — full behavioral spec for bubbles, sharing, merge, boards
-- [project-swarm.md](project-swarm.md) — goals, members, reports, swarm-card
-- [workflow-job-cards.md](workflow-job-cards.md) — what the board cards show and why
 - [README.md](../README.md) — the agent contract (MCP tools)

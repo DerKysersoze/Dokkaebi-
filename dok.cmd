@@ -11,13 +11,14 @@ rem  Identity (in priority order — see dokkaebi_mcp/runtime.py):
 rem   1. DOKKAEBI_CLIENT_ID + DOKKAEBI_CLIENT_SECRET (agent credential;
 rem      short-lived token minted in-process, auto re-minted) — loaded
 rem      from mcp-host.env if present (see mcp-host.env.example);
-rem   2. DOKKAEBI_TOKEN (user workspace token, dkb_...).
+rem   2. DOKKAEBI_TOKEN (an MCP token, dkb_... — dashboard → MCP panel).
+rem      Note: a dashboard SESSION token is refused on the MCP surface (401).
 rem  The MCP server fails loudly with an actionable error if neither is set.
 rem ============================================================
 cd /d "%~dp0"
 set "PYTHONPATH=%~dp0"
 
-rem Agent credential (Option B — docs/MCP_guardrails-plan.md Part 6): if a local
+rem Agent credential (Option B): if a local
 rem mcp-host.env file exists, load it. It holds DOKKAEBI_CLIENT_ID +
 rem DOKKAEBI_CLIENT_SECRET (the long-lived host credential; the short-lived token
 rem it mints is cached and auto re-minted in-process). The file is gitignored —

@@ -6,6 +6,7 @@ from . import models as m
 from . import workflows as wf
 from .agents import _agent_for_user
 from .common import resolve_folder
+from .common import SURFACE_WORK
 from .helpers import _events_for_job
 from .helpers import _latest_code_change
 from .jobs import _job_for_user
@@ -78,6 +79,10 @@ def _job_view(
     # Project folder (docs/project-folders.md): the client never re-resolves.
     view["project"] = (job.project or "").strip() or None
     view["folder"] = resolve_folder(job.project, job.repo)
+    # Reporting surface (docs/reporting-area-plan.md §3): "reporting" jobs are
+    # hidden from board/rail/search (the filters below) but this view stays
+    # auditable — the reporting surface and the job detail page read it.
+    view["surface"] = job.surface
     # P3 provenance (docs/session-capture.md / docs/md-worklog-format.md): jobs whose
     # events came from an MD work-log import are flagged on the board.
     view["source"] = "imported" if (job.meta or {}).get("worklog_session") else "live"
@@ -118,7 +123,11 @@ def list_jobs(
     folder: str | None = None,
     limit: int = 50,
 ) -> list[dict]:
-    q = select(m.Job).where(m.Job.user_id == user.id)
+    # ONE filter point (docs/reporting-area-plan.md §3): surface-scoped jobs
+    # (surface != "work") never reach the board / rail listings — they belong
+    # to the reporting surface. The job detail view (get_job) is deliberately
+    # unfiltered, so they remain fully auditable.
+    q = select(m.Job).where(m.Job.user_id == user.id, m.Job.surface == SURFACE_WORK)
     if status:
         q = q.where(m.Job.status == status)
     if agent_id:
@@ -228,7 +237,8 @@ def folders_summary(db: Session, user: m.User) -> list[dict]:
     def slot(name: str) -> dict:
         return by_folder.setdefault(name, {"name": name, "jobs": 0, "active_jobs": 0})
 
-    for j in db.scalars(select(m.Job).where(m.Job.user_id == user.id)).all():
+    # surface filter = the same single rule as list_jobs (reporting jobs are not board work).
+    for j in db.scalars(select(m.Job).where(m.Job.user_id == user.id, m.Job.surface == SURFACE_WORK)).all():
         s_ = slot(resolve_folder(j.project, j.repo))
         s_["jobs"] += 1
         if j.status == "active":

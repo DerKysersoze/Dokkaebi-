@@ -20,16 +20,26 @@ from dokkaebi_mcp.tools import jobs as jtools
 
 @pytest.fixture()
 def tok(client, monkeypatch):
-    """A fresh user + token; MCP stdio mode authenticates via DOKKAEBI_TOKEN."""
+    """A fresh user; MCP stdio mode authenticates via DOKKAEBI_TOKEN.
+    Q5 (plan §8.1): the env var now holds an MCP-SURFACE credential — a session
+    token would 401 on the MCP surface (surface separation), so the fixture
+    mints an mcp token from the fresh session. Returns the SESSION token for
+    REST-side assertions (mcp tokens are REST-refused by design, 403)."""
     r = client.post("/api/v1/users", json={"username": f"p1-{uuid.uuid4().hex[:10]}"})
     assert r.status_code == 201, r.text
-    monkeypatch.setenv("DOKKAEBI_TOKEN", r.json()["token"])
-    return r.json()["token"]
+    session_tok = r.json()["token"]
+    mcp_tok = client.post("/api/v1/mcp-tokens", headers={"X-Dokkaebi-Token": session_tok}).json()["token"]
+    monkeypatch.setenv("DOKKAEBI_TOKEN", mcp_tok)
+    return session_tok
 
 
 def _make_job() -> str:
+    # meta.no_log: these are deliberately log-free test jobs — the Compliance
+    # contract's escape hatch for lightweight jobs (docs/skill-serving-plan.md §3),
+    # so job_complete on the agent channel stays allowed while the tests exercise
+    # error visibility, not the work-record rule (covered in test_skill_serving.py).
     r = atools.agent_register(name=f"agent-{uuid.uuid4().hex[:6]}", provider="test", model="m")
-    r = jtools.job_create(agent_id=r["agent_id"], task="P1 error-visibility test")
+    r = jtools.job_create(agent_id=r["agent_id"], task="P1 error-visibility test", meta={"no_log": True})
     return r["job_id"]
 
 

@@ -31,6 +31,7 @@ EVENT_DATA_MAX = 65_536    # events.data, JSON-serialized
 META_MAX = 16_384          # jobs.meta, JSON-serialized
 CONTEXT_MD_MAX = 200_000   # context_snapshots.context_md, imports
 SUMMARY_NOTE_MAX = 4_000   # summary_note / reason lines
+FEED_HEADLINE_MAX = 300    # report_feed.headline (report_feed_submit)
 DIFF_MAX = 262_144         # same order as settings.diff_inline_max; _truncate_diff still applies
 TAG_MAX = 64
 TAG_COUNT_MAX = 20
@@ -206,6 +207,19 @@ class SummarizeRequest(BaseModel):
     range_to: Optional[str] = Field(default=None, description="Custom range end (ISO 8601, <= now). With range_from; exclusive with preset windows.")
 
 
+class AiSummaryRequest(BaseModel):
+    """Reporting surface (docs/reporting-area-plan.md): open an AI-summary
+    request. The timeframe is USER-SELECTED (decision 6) — smallest span 1 hour,
+    max = all-time of project; preset buckets are not a v1 concept here."""
+
+    range_from: str = Field(description="Range start (ISO 8601, e.g. 2026-11-24T09:00). Required.")
+    range_to: str = Field(description="Range end (ISO 8601, <= now). Required.")
+    agent_id: Optional[str] = Field(
+        default=None,
+        description="Producer agent (must be yours). Omit = your most recently used agent.",
+    )
+
+
 class ArchiveRequest(BaseModel):
     """Archive a circle (v2). Optional merge lineage: merged_into must be a
     same-kind circle on the active board (project->project, mutual->mutual)."""
@@ -250,6 +264,31 @@ class JobFail(BaseModel):
     reason: str = Field(default="", max_length=SUMMARY_NOTE_MAX)
 
 
+class FeedSubmit(BaseModel):
+    """Report feed-in (docs/reporting-area-plan.md §5, phase 2) — the agent's
+    summary of the archived `ludicrous` record. The TERMINAL call of the
+    report loop: the service also closes the producing job in the same
+    transaction, so a successful feed-in never needs a follow-up job_complete."""
+
+    request_id: str = Field(description="The report request id (from report_requests_pending / report_request_get)")
+    agent_id: str = Field(description="Your registered agent id — attribution on the feed entry")
+    headline: str = Field(
+        min_length=1, max_length=FEED_HEADLINE_MAX,
+        description="One-sentence summary of the timeframe — the feed's headline line",
+    )
+    details: dict = Field(
+        default_factory=dict,
+        description="Structured summary, e.g. {done, in_progress, next, risks} — empty = headline only",
+    )
+
+    @field_validator("details")
+    @classmethod
+    def _details_cap(cls, v):
+        if v and _json_char_size(v) > EVENT_DATA_MAX:
+            raise ValueError(f"details is too large — max {EVENT_DATA_MAX:,} characters serialized")
+        return v
+
+
 class ContextGet(BaseModel):
     job_id: str
     last_events: int = Field(default=50, ge=1, le=500)
@@ -292,7 +331,10 @@ class UserRegister(BaseModel):
     username + password + one-time invite code minted by an admin."""
 
     username: str = Field(min_length=2, max_length=64, pattern=r"^[a-z0-9._-]+$")
-    password: str = Field(min_length=8, max_length=200, description="Stored as scrypt (core/invites.py) — never returned")
+    # min_length=1: the deployment PASSWORD POLICY (core/invites.check_password_policy,
+    # admin-settable, default min 8) is the single enforcement point — its 400 names
+    # the active requirement (docs/auth-redesign-plan.md §5.4).
+    password: str = Field(min_length=1, max_length=200, description="Stored as scrypt (core/invites.py) — never returned")
     invite_code: str = Field(min_length=12, max_length=64, description="One-time DOK-… code minted by an admin")
 
 
@@ -304,15 +346,19 @@ class UserLogin(BaseModel):
 class ChangePassword(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     current_password: str = Field(min_length=1, max_length=200)
-    new_password: str = Field(min_length=8, max_length=200, description="Minimum 8 characters")
+    # min_length=1: enforced by the deployment password policy (default min 8) —
+    # the service 400 names the active requirement (docs/auth-redesign-plan.md §5.4).
+    new_password: str = Field(min_length=1, max_length=200, description="Must satisfy the deployment password policy (default min 8)")
 
 
 class ResetOtpCreate(BaseModel):
     """Admin mints a one-time password-reset code for a user (admin tier).
-    `kill_live_tokens` (the admin's toggle, stored on the code row): when true
-    the successful reset purges the user's live tokens — old dkb_ key dies and
-    the one-live-token rule then allows a fresh login; when false their token
-    keeps working (but a next password login 409s until it dies)."""
+    `kill_live_tokens` (the admin's toggle, stored on the code row, default ON
+    — Q4): when true the successful reset purges the user's live tokens (session
+    + mcp — "compromise" semantics); when false their tokens keep working
+    (tokens coexist — docs/auth-redesign-plan.md §3). The toggle is now a pure
+    security invalidation, not a login workaround (the one-live-token 409 is
+    gone — core/password_reset.py module docstring)."""
 
     kill_live_tokens: bool = True
 
@@ -323,4 +369,6 @@ class ResetPassword(BaseModel):
 
     username: str = Field(min_length=1, max_length=64)
     otp: str = Field(min_length=8, max_length=64, description="One-time RST-… code minted by an admin")
-    new_password: str = Field(min_length=8, max_length=200, description="Minimum 8 characters")
+    # min_length=1: enforced by the deployment password policy (default min 8) —
+    # the service 400 names the active requirement (docs/auth-redesign-plan.md §5.4).
+    new_password: str = Field(min_length=1, max_length=200, description="Must satisfy the deployment password policy (default min 8)")

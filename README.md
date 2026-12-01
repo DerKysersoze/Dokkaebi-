@@ -69,7 +69,8 @@ curl -X POST localhost:8100/api/v1/users -d '{"username":"alice"}' -H 'content-t
 | Tool | When |
 |---|---|
 | `agent_register` | once per agent identity (name + provider + model) |
-| `job_create` | start of work: task, repo, branch, base; set `work_type` (code / debug / research / writing / data / ops / review / support / planning) when you know it — otherwise Dokkaebi infers it from your `data` keys; optionally set `project` — the board's left-rail container ([Project Folders](docs/project-folders.md); falls back to repo → Unsorted, and unsorted work can be moved in the sidebar) |
+| `get_skill_md` | **before your first job call**: the full protocol MD the server serves (workflow, unique-ID format, Compliance contract) — also resources `dokkaebi://skill.md` / `dokkaebi://skill/version` (see [Server-served protocol MD](#server-served-protocol-md)) |
+| `job_create` | start of work: task, repo, branch, base; set `work_type` (code / debug / research / writing / data / ops / review / support / planning) when you know it — otherwise Dokkaebi infers it from your `data` keys; optionally set `project` — the board's left-rail container (falls back to repo → Unsorted, and unsorted work can be moved in the sidebar) |
 | `job_log` | **as you work**: progress / decision / tool_call / artifact / error / note — put the workflow's canonical facts in `data` (see [Logging any kind of work](#logging-any-kind-of-work)) |
 | `job_status` | progress %, cumulative tokens & cost |
 | `code_propose` | submit a unified diff for in-house review |
@@ -82,6 +83,56 @@ curl -X POST localhost:8100/api/v1/users -d '{"username":"alice"}' -H 'content-t
 
 `GET /api/v1/tools` returns the exact JSON schemas — bind them into any
 function-calling client (see `examples/openai_function_calling.py`).
+
+### Server-served protocol MD
+
+The protocol rules are **served by the server itself** — no per-machine skill
+install required:
+
+- **Connect** — a short bootstrap `instructions` tells every compliant client
+  to fetch the full protocol before the first job call.
+- **Fetch** — `get_skill_md()` (tool, universal) or the MCP resources
+  `dokkaebi://skill.md` (full text) / `dokkaebi://skill/version` (cheap JSON
+  provenance). Read per call, so admin edits are **live on the next call**.
+- **Edit** — the Admin console's **Skill rules** section
+  (`/admin` → Skill rules): save appends a revision (the history is the audit
+  trail), reset re-adopts the seed, all admin-tier.
+- **Enforce** — the MD's *Compliance contract* section lists the hard rules the
+  server rejects with corrective hints (closed event types, size caps, closed
+  jobs, unique-ID format, zero-work `job_complete` with the `meta.no_log`
+  escape hatch). Soft rules are best-effort by design — the server only sees
+  tool calls.
+
+Seed + canonical source: [docs/skill/dokkaebi-skill.md](docs/skill/dokkaebi-skill.md).
+The zip is a build artifact: `python scripts/build-skill-zip.py` → `dokkaebi-skill.zip`
+(offline / pre-connect bootstrap for hosts that prefer a local skill file).
+
+Remote E2E check (server running, `DOKKAEBI_MCP_TOKEN` set):
+`python examples/remote_skill_serve_check.py` — exercises the bootstrap instructions,
+the tool, both resources, the Compliance-contract rejection loop, and the happy path.
+
+### Reporting area (AI-summary delegation)
+
+The dashboard's **Reporting** surface (`/reporting`) is a dedicated per-project
+reporting area — separate from the work board:
+
+- **Request** — pick a project + a **user-selected timeframe** (smallest 1 hour,
+  max = all-time of project); Dokkaebi archives the project's `ludicrous` full
+  record for that range (deterministic, no LLM) and opens an AI-summary request.
+  The producing job is a real job, but surface-scoped: hidden from the work
+  board, fully auditable.
+- **Summarize with YOUR model** — your MCP agent picks the request up via
+  `report_requests_pending` → `report_request_get` (claims it; serves the record
+  + contract) → condenses it with its own LLM → `report_feed_submit` (TERMINAL:
+  feeds the summary in and closes the producing job). No API key lives in the
+  worker — the summarizing model is the one already running for you.
+- **Feed** — an append-only report feed (no delete) with a live in-flight state
+  (requested → summarizing… → fed), provenance (agent · model · session job),
+  the archived full record one click away, and a **worker reaper** that stalls
+  requests with no agent activity past 1 h (start a new request to retry).
+- **Custom MD template** — the report window carries a locked template picker
+  (wired, disabled); when it lands it is its own MD in the admin console, shared
+  with the Skill rules section above.
 
 ### Logging any kind of work
 
@@ -97,13 +148,11 @@ deterministically (no LLM required) from your events:
 - **Log the workflow's facts** — each workflow has canonical `data` keys
   (`root_cause` / `smoke_call` for debug, `sources` / `findings` for
   research, `draft` / `words` for writing, …). The card shows up to 4 and
-  builds the outcome line from them. Full per-type table:
-  [docs/CONTEXT_MD_SPEC.md — Logging convention per workflow](docs/CONTEXT_MD_SPEC.md#logging-convention-per-workflow).
+  builds the outcome line from them.
 - **Rules of thumb:** one fact per key, one line per value, keys `snake_case`.
   A job that logs nothing still renders fine — the card falls back to the
 digest headline and the generic phase shape.
 
-Design: [docs/workflow-job-cards.md](docs/workflow-job-cards.md) ·
 Demo: `examples/workflow_demo.py` (debug + research + writing on one board).
 
 ### Automatic session logging (no cooperation needed)
@@ -131,22 +180,31 @@ with post-mortem counts.
 
 ## Auth & attribution
 
-One token per user (`dkb_…`), bearer on every call. Agents belong to a user;
-jobs belong to an agent — so the record always answers *"which user's which
-agent did this"*. Users only see their own data (403 otherwise).
+Bearer tokens (`dkb_…`) on every call, **typed by surface**. Accounts are
+created by **invite code + password** (admin mints the code — shown once;
+**discarded on use**; password policy admin-settable, default min 8).
+Admins can never see a raw token (sha256-only storage) but can revoke one on
+behalf via view-as with a **required reason** (audit-logged).
 
-### Token lifecycle
+Agents belong to a user; jobs belong to an agent — so the record always
+answers *"which user's which agent did this"*. Users only see their own data
+(403 otherwise).
 
-- **One live user token per workspace.** `POST /api/v1/users` (login) issues a
-  token only when none is live; while one exists it returns **409** — use the
-  stored raw key, or replace it with *"+ new token"* in the admin console, which
-  **rotates** (old key dies, one fresh row is issued). Tokens are never stacked.
-- **Tokens expire.** Every issued token carries `expires_at` — default **1 h**,
-  configurable per deployment in the admin console (*Tokens & auth → Token TTL*).
-  Expiry is enforced at auth time (an expired token is 401); the worker purges
-  expired rows as cleanup, never as the security boundary.
-- **The admin console names who each token was issued to** — `user:<username>`
-  for workspace tokens, `agent:<agent_name>` for agent tokens.
+### Token model
+
+- **Session tokens** — human credential for the **dashboard** (REST surface).
+  Issued at password login / registration; **non-expiring**; many coexist per
+  workspace (a second login never 409s); each individually revocable.
+  Refused on the MCP surface (401).
+- **MCP tokens** — machine credential for the **MCP surface** (stdio +
+  streamable-HTTP). Minted from the dashboard → **MCP** panel — shown **once**
+  (save it; it cannot be recovered later); non-expiring; coexist; individually
+  revocable (revoke + re-issue replaces one). Refused on REST
+  (403 "MCP surface only"). Paste into `DOKKAEBI_TOKEN` (stdio) or send as
+  `Authorization: Bearer` (HTTP).
+- **Agent tokens (Option B)** — short-lived, minted from a long-lived agent
+  credential; MCP-surface-only (below).
+- **View-as sessions** — admin read-only, 2 h TTL, REST-only.
 
 ### Agent token flow (MCP hosts)
 
@@ -168,7 +226,10 @@ POST /api/v1/oauth/token
   owning user), so attribution stays per-user.
 - stdio hosts (`dokkaebi_mcp`) can skip HTTP entirely: with `DOKKAEBI_CLIENT_ID`
   + `DOKKAEBI_CLIENT_SECRET` in the launcher env, the runtime mints in-process
-  and re-mints automatically when within 5 minutes of expiry.
+  and re-mints automatically when within 5 minutes of expiry — or the moment the
+  server rejects the cached token: the next call re-mints once and retries, so
+  a cached-token loss never bricks a running host. A revoked/rotated credential
+  still fails loudly with an actionable message at mint time.
 - A leaked token dies with its TTL (default 1 h); a leaked credential is fixed
   by one rotation.
 
@@ -185,16 +246,26 @@ Everything is env-driven (`DOKKAEBI_` prefix, see `.env.example`):
 - Embeddings: openai → ollama → **local hash embedder** (always works offline).
   `DOKKAEBI_EMBED_MODEL`, `DOKKAEBI_OLLAMA_EMBED_MODEL`, `DOKKAEBI_EMBED_TIMEOUT_SECONDS`
   (v1 stores vectors as JSON on the event row; pgvector/HNSW is the Postgres scale step)
+- `DOKKAEBI_SKILL_MD_PATH` — canonical protocol MD (default `docs/skill/dokkaebi-skill.md`; relative = repo root)
+- `DOKKAEBI_SKILL_MD_MAX_BYTES` — size cap for the MD (default 32,768)
+- `DOKKAEBI_REQUIRE_LOG_BEFORE_COMPLETE` — hard rule: agent-channel `job_complete` blocked when zero work logged (default `true`; `meta.no_log` escape hatch)
 
 ## Status & roadmap
 
 - [x] Core: users/agents/jobs/events, handoff + resume, in-house code review,
       digest worker with fallback chain, MCP + REST + live WS, tests
 - [x] Dashboard: glance board (live), job timeline, code review UI, work-log search
-- [x] SQL browser (`/sql`, [docs/sql-browser.md](docs/sql-browser.md)): read-only,
-      admin-gated table browser + SELECT console with example queries
+- [x] SQL browser (`/sql`): read-only, admin-gated table browser + SELECT console
+      with example queries
 - [x] Semantic search (portable JSON vectors, openai→ollama→local-hash chain)
       + NL query assistant (`query_ask` / `POST /api/v1/query`) with offline fallback
+- [x] Server-served protocol MD: `get_skill_md` tool + `dokkaebi://skill.md` /
+      `dokkaebi://skill/version` resources, admin Skill-rules section with
+      append-only revisions, Compliance-contract hard rules
+- [x] Reporting area (AI-summary delegation): `/reporting` per-project feed, user-selected
+      timeframe (1 h → all-time), your own LLM summarizes the archived `ludicrous` record
+      (report_requests_pending → report_request_get → report_feed_submit), live in-flight,
+      worker reaper for stalled requests, custom-MD template wired but disabled
 - [ ] Real auth (sessions/OIDC) — replaces test-phase login
 - [ ] Scale steps: HA Postgres, event partitioning, pgvector/HNSW, blob offload, Redis queue
 
@@ -215,4 +286,4 @@ Open signup is **off by default**; other users are created with admin **invite
 codes** ([§8](docs/SETUP-ADMIN.md#8-creating-users-invite-codes)).
 Demo workloads: `examples/demo_agents.py`, `examples/workflow_demo.py`.
 
-Docs: [end-user setup](docs/SETUP-ENDUSER.md) · [admin setup](docs/SETUP-ADMIN.md) · [architecture](docs/ARCHITECTURE.md) · [context.md spec](docs/CONTEXT_MD_SPEC.md) · [plan](PLAN.md)
+Docs: [end-user setup](docs/SETUP-ENDUSER.md) · [admin setup](docs/SETUP-ADMIN.md)

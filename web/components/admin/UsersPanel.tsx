@@ -1,10 +1,11 @@
 import { Fragment, useState } from "react";
-import type { AdminUserView, ResetOtpTicket, ViewAsTicket, SettingRow, AgentCredentialView } from "../../lib/api";
+import type { AdminUserView, ResetOtpTicket, ViewAsTicket, SettingRow, AgentCredentialView, TokenRevocationView } from "../../lib/api";
 import { fmt, Tier, SectionError } from "./ui";
 
 export type UserDetails = {
   settings: SettingRow[]; // effective values + provenance (USER_KEYS hold no secrets)
   credentials: AgentCredentialView[]; // metadata only — the secret is stored sha256-only, never returned
+  revocations: TokenRevocationView[]; // token_revocations audit trail (plan §4.4) — who/when/why/via_view_as
 };
 
 /**
@@ -13,8 +14,12 @@ export type UserDetails = {
  *   1 · reset password — one-time OTP shown once; admin's kill-live-tokens toggle
  *   2 · view-as        — 2 h read-only token shown once; "enter view-as" switches
  *                        this session into the target workspace (banner + exit)
- *   3 · details        — target's settings + credential metadata; admin can
- *                        revoke the credential (never see/rotate the secret)
+ *   3 · details        — target's settings + credential metadata + token revocation
+ *                        audit; admin can revoke the credential (never see/rotate the
+ *                        secret). On-behalf TOKEN revocation happens inside the
+ *                        view-as session's MCP panel (UserCluster → MCPPanel,
+ *                        docs/auth-redesign-plan.md §5.5) — admins never see any
+ *                        token value here.
  */
 export function UsersPanel({
   users, error, otpTicket, viewAsTicket, details, detailsBusy,
@@ -63,8 +68,8 @@ export function UsersPanel({
           <p className="mt-1 text-[11px] leading-relaxed text-emerald-300/70">
             Only its hash is stored — it can never be recovered after this moment. It works exactly once.
             {otpTicket.kill_live_tokens
-              ? " Their current token is invalidated when they use it — they log in fresh with the new password."
-              : " Their current token keeps working (their next password login 409s until that token dies)."}
+              ? " Their live session + MCP tokens are invalidated when they use it (security invalidation — the explicit kill switch, docs/auth-redesign-plan.md §4.5)."
+              : " Their live tokens keep working (tokens coexist; invalidating them is the toggle's only effect)."}
           </p>
         </div>
       )}
@@ -165,8 +170,8 @@ export function UsersPanel({
                           <label className="flex cursor-pointer items-center gap-2 text-[12px] text-zinc-300">
                             <input type="checkbox" checked={kill} onChange={(e) => setKill(e.target.checked)} className="accent-emerald-400" />
                             <span>
-                              invalidate <span className="font-mono text-zinc-200">{usr.username}</span>&rsquo;s live token when the code is used
-                              <span className="ml-1 text-zinc-500">(old dkb_ key dies; fresh login allowed)</span>
+                              invalidate <span className="font-mono text-zinc-200">{usr.username}</span>&rsquo;s live tokens when the code is used
+                              <span className="ml-1 text-zinc-500">(session + MCP tokens die; a pure security kill — tokens coexist, so this frees nothing)</span>
                             </span>
                           </label>
                           <button
@@ -206,6 +211,45 @@ export function UsersPanel({
                               ))}
                             </tbody>
                           </table>
+                        </div>
+                        <div>
+                          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                            {usr.username}&rsquo;s token revocations <span className="normal-case text-zinc-600">(audit trail — who / when / why; no token values exist to show)</span>
+                          </div>
+                          {d.revocations.length === 0 ? (
+                            <p className="py-1.5 text-[11.5px] text-zinc-600">No tokens have been revoked on behalf of this workspace.</p>
+                          ) : (
+                            <table className="w-full text-left text-[12px]">
+                              <thead>
+                                <tr className="text-[10px] uppercase tracking-wider text-zinc-600">
+                                  <th className="py-1 pr-3 font-semibold">token</th>
+                                  <th className="py-1 pr-3 font-semibold">type</th>
+                                  <th className="py-1 pr-3 font-semibold">revoked by</th>
+                                  <th className="py-1 pr-3 font-semibold">when</th>
+                                  <th className="py-1 pr-3 font-semibold">via</th>
+                                  <th className="py-1 font-semibold">reason</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {d.revocations.map((r) => (
+                                  <tr key={r.id} className="border-t border-zinc-800/40">
+                                    <td className="py-1.5 pr-3 font-mono text-[11.5px] text-zinc-400" title={r.token_id}>#{r.token_id.slice(0, 8)}</td>
+                                    <td className="py-1.5 pr-3 text-zinc-500">{r.token_type}</td>
+                                    <td className="py-1.5 pr-3 font-mono text-[11.5px] text-zinc-300">{r.revoked_by_username || r.revoked_by}</td>
+                                    <td className="whitespace-nowrap py-1.5 pr-3 text-zinc-500">{fmt(r.revoked_at)}</td>
+                                    <td className="py-1.5 pr-3">
+                                      {r.via_view_as ? (
+                                        <span className="rounded border border-violet-400/40 bg-violet-400/10 px-1.5 py-px text-[9.5px] font-bold uppercase tracking-wider text-violet-300">view-as</span>
+                                      ) : (
+                                        <span className="text-zinc-600">direct</span>
+                                      )}
+                                    </td>
+                                    <td className="py-1.5 text-zinc-400">{r.reason}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          )}
                         </div>
                         <div>
                           <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">

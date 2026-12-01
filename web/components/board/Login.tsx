@@ -3,16 +3,33 @@
 /**
  * Auth screen — invite-code flow (docs/mockups/invite-codes/README.md).
  *
- *  · Sign in       username + password → token (409 while a valid token exists — use the stored one)
- *  · Create account username + password + one-time invite code (minted by an admin)
+ *  · Sign in       username + password → session token (tokens COEXIST — a second
+ *                  login never 409s and never kills MCP clients; plan §4.2)
+ *  · Create account username + password + one-time invite code (minted by an admin;
+ *                  the code is discarded on use — plan §5.3)
  *  · Change password  forced when login 403s with "password change required"
  *                     (bootstrapped admin/admin until first change — no token is issued before it)
  *  · Reset password admin-minted one-time code in the password field + new password
  *                     (docs/mockups/admin-users/README.md — same redemption shape as change)
- *  · Paste token   unchanged ops path for existing dkb_ credentials (MCP clients etc.)
+ *  · Paste token   unchanged ops path for existing dkb_ credentials (session tokens only —
+ *                  MCP tokens are MCP-surface-only and 403 on REST, plan §8.1)
+ *
+ * Password requirement hints come from the public deployment policy
+ * (GET /api/v1/password-policy — plan §5.4; default min 8, no class requirements).
  */
-import { useState } from "react";
-import { api, setToken } from "../../lib/api";
+import { useEffect, useState } from "react";
+import { api, setToken, PasswordPolicy } from "../../lib/api";
+
+/** "min 8 chars" or "min 10 chars (digit, symbol)" — from the live policy. */
+function pwHint(p: PasswordPolicy | null): string {
+  if (!p) return "min 8 chars";
+  const classes = [
+    p.require_upper && "uppercase",
+    p.require_digit && "digit",
+    p.require_symbol && "symbol",
+  ].filter(Boolean) as string[];
+  return `min ${p.min_length} chars` + (classes.length ? ` (${classes.join(", ")})` : "");
+}
 
 type Mode = "signin" | "register" | "change" | "reset";
 
@@ -26,6 +43,13 @@ export function Login() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState("");
+  const [policy, setPolicy] = useState<PasswordPolicy | null>(null);
+
+  // Deployment password policy (public, pre-auth — plan §5.4): drives every
+  // "min N chars" hint on this screen. Falls back to the default (min 8).
+  useEffect(() => {
+    api.passwordPolicy().then((r) => setPolicy(r.policy)).catch(() => {});
+  }, []);
 
   function switchMode(m: Mode) {
     setMode(m);
@@ -45,7 +69,7 @@ export function Login() {
       // route straight into the change form with the username pre-filled.
       if (mode === "signin" && msg.includes("password change required")) {
         setMode("change");
-        setHint("This account still has its default password. Set a new one (min 8 chars) to continue — no token is issued until you do.");
+        setHint(`This account still has its default password. Set a new one (${pwHint(policy)}) to continue — no token is issued until you do.`);
       } else {
         setErr(msg.replace(/^[0-9]{3}\s*<\/?detail>?\s*/i, "").replace(/^{"detail":"|"}$/g, ""));
       }
@@ -74,7 +98,8 @@ export function Login() {
   async function submitChange() {
     await run(async () => {
       await api.changePassword(u.trim().toLowerCase(), pw, pw2);
-      // Now the normal login (one-live-token rule applies from here on)
+      // Now the normal login — issues a fresh session token (tokens coexist;
+      // the one-live-token rule is gone, docs/auth-redesign-plan.md §4.2).
       const r = await api.login(u.trim().toLowerCase(), pw2);
       setToken(r.token);
     });
@@ -93,7 +118,7 @@ export function Login() {
   function enterReset() {
     switchMode("reset");
     setHint(
-      "An administrator issued a one-time reset code for you. Enter it below with a new password (min 8 chars). " +
+      `An administrator issued a one-time reset code for you. Enter it below with a new password (${pwHint(policy)}). ` +
         "The code works exactly once and expires after 30 minutes.",
     );
   }
@@ -166,7 +191,7 @@ export function Login() {
               />
             </div>
             <div>
-              <div className={labelCls}>Password (min 8 chars)</div>
+              <div className={labelCls}>Password ({pwHint(policy)})</div>
               <input
                 type="password"
                 value={pw2}
@@ -203,7 +228,7 @@ export function Login() {
               <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="••••••••" className={inputCls} />
             </div>
             <div>
-              <div className={labelCls}>New password (min 8 chars)</div>
+              <div className={labelCls}>New password ({pwHint(policy)})</div>
               <input
                 type="password"
                 value={pw2}
@@ -235,7 +260,7 @@ export function Login() {
               </p>
             </div>
             <div>
-              <div className={labelCls}>New password (min 8 chars)</div>
+              <div className={labelCls}>New password ({pwHint(policy)})</div>
               <input
                 type="password"
                 value={pw2}

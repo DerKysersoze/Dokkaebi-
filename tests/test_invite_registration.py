@@ -7,10 +7,11 @@ Full flow through the REAL HTTP API (TestClient → routers → service → SQLi
     → change-password → login → admin token
     → admin mints invite (raw code shown once, ~7d expiry)
     → register with username + password + code → 201 + token
-    → same code again → 400 already used        (one-time)
-    → expired code → 400 expired                (7-day window)
+    → same code again → 400 invalid              (one-time — the row is
+                                               DISCARDED on use, plan §5.3)
+    → expired code → 400 expired                 (7-day window)
     → revoked code → 400 invalid
-    → login: wrong password 401 · valid token live → 409 (existing rule)
+    → login: wrong password 401 · second login → 200 (tokens coexist, plan §4.2)
     → open signup disabled by default → 403
 
 NOTE: tests are ORDER-SENSITIVE by design (the admin account transitions
@@ -128,20 +129,22 @@ def test_register_with_username_password_invite_code(client):
 
 
 def test_invite_code_is_one_time(client):
-    """The SAME code must be rejected after first use (core requirement)."""
+    """The SAME code must be rejected after first use (core requirement).
+
+    2026-11-29 model (plan §5.3): the used row is DISCARDED on the atomic
+    claim — the second registration 400s (the code no longer resolves), and
+    the code has vanished from the admin list. The registration itself is
+    the record of "who used which code"; no used/retained audit rows exist."""
     inv = _state["first_invite"]
     r = client.post(
         "/api/v1/register",
         json={"username": _uniq("carol"), "password": "Second-User-777", "invite_code": inv["code"]},
     )
     assert r.status_code == 400, r.text
-    assert "already used" in r.json()["detail"]
-    # ...and the admin list marks it used, attributed to bob
+    # ...and the code is GONE from the admin list (discarded on use)
     rows = client.get("/api/v1/invites", headers=_admin_headers(client)).json()["invites"]
-    row = next(x for x in rows if x["id"] == inv["id"])
-    assert row["status"] == "used"
-    assert row["used_by"] == _state["bob"]
-    assert "code" not in row  # raw codes are never returned after minting
+    assert all(x["id"] != inv["id"] for x in rows)
+    assert "code" not in r.json()  # raw material never in an error response
 
 
 def test_invite_code_expiry_blocks_registration(client):
@@ -181,10 +184,12 @@ def test_admin_can_revoke_unused_code(client):
     assert "invalid" in r3.json()["detail"]
 
 
-def test_admin_cannot_revoke_used_code(client):
+def test_used_code_is_discarded_not_retained(client):
+    """Plan §5.3: a used code is discarded, not retained — there is no audit
+    row to 409 over; revoking one simply 404s (the code no longer exists)."""
     inv = _state["first_invite"]
     r = client.delete(f"/api/v1/invites/{inv['id']}", headers=_admin_headers(client))
-    assert r.status_code == 409, r.text  # audit row must stay
+    assert r.status_code == 404, r.text
 
 
 def test_failed_registration_does_not_consume_code(client):
@@ -222,13 +227,21 @@ def test_login_rejects_wrong_password(client):
     ).json()["detail"]
 
 
-def test_login_409_while_valid_token_exists(client):
-    """Existing one-live-token rule: bob already holds a live token from
-    registration, so a second login 409s (use the stored key or rotate)."""
+def test_second_login_coexists(client):
+    """The one-live-token rule is GONE (plan §4.2): bob already holds a live
+    session token from registration, and a second login issues ANOTHER one —
+    no 409, no purge. Both stay valid (two browsers, one workspace)."""
     r = client.post(
         "/api/v1/login", json={"username": _state["bob"], "password": "Correct-Horse-99"}
     )
-    assert r.status_code == 409, r.text
+    assert r.status_code == 200, r.text
+    second = r.json()["token"]
+    assert client.get("/api/v1/users/me", headers={"X-Dokkaebi-Token": second}).status_code == 200
+    # a third login still works — tokens simply coexist
+    r3 = client.post(
+        "/api/v1/login", json={"username": _state["bob"], "password": "Correct-Horse-99"}
+    )
+    assert r3.status_code == 200, r3.text
 
 
 # ---- 5 · open signup + misc ----
@@ -261,7 +274,11 @@ def test_register_short_password_rejected(client):
         "/api/v1/register",
         json={"username": _uniq("shortpw"), "password": "short", "invite_code": inv["code"]},
     )
-    assert r2.status_code == 422, r2.text  # schema enforces min_length=8
+    # The DEPLOYMENT POLICY (default min 8, plan §5.4) is the enforcement
+    # point — a service-level 400 naming the active requirement, not a
+    # schema 422. The code is NOT consumed by a failed attempt.
+    assert r2.status_code == 400, r2.text
+    assert "at least 8 characters" in r2.json()["detail"]
 
 
 # ---- 6 · bootstrap regression: legacy deployments ----
@@ -270,8 +287,9 @@ def test_bootstrap_adopts_legacy_passwordless_admin(client):
     """REGRESSION (real-dev-DB incident 2026-11-28): a deployment where
     `admin` ALREADY existed as a legacy token-only account (open signup before
     invite auth; passwordless → can never password-login, not an admin) must be
-    ADOPTED at server start: default password + is_admin + must_change_password
-    + its live token purged (else the 409 rule locks out first login).
+    ADOPTED at server start: default password + is_admin + must_change_password.
+    The old token-purge step is GONE with the one-live-token rule (plan §5.6):
+    a surviving legacy token no longer locks anything out — logins coexist.
     Run LAST: it resets the admin account state after the earlier tests."""
     from sqlalchemy import select
 
@@ -297,9 +315,6 @@ def test_bootstrap_adopts_legacy_passwordless_admin(client):
             assert u.password_hash  # adopted: default password set
             assert u.is_admin is True
             assert u.must_change_password is True
-            # live token purged at adoption → first login cannot 409
-            from core import auth_users as au
-            assert au._live_user_token(db, u.id) is None
 
         r = c2.post("/api/v1/login", json={"username": "admin", "password": "admin"})
         assert r.status_code == 403 and "password change required" in r.json()["detail"]
@@ -309,7 +324,7 @@ def test_bootstrap_adopts_legacy_passwordless_admin(client):
         )
         assert r.status_code == 200, r.text
         r = c2.post("/api/v1/login", json={"username": "admin", "password": "Adopted-Pass-99!"})
-        assert r.status_code == 200, r.text  # would 409 if the legacy token had survived
+        assert r.status_code == 200, r.text  # tokens coexist — a surviving legacy token changes nothing
         tok = r.json()["token"]
         me = c2.get("/api/v1/users/me", headers={"X-Dokkaebi-Token": tok})
         assert me.status_code == 200 and me.json()["is_admin"] is True

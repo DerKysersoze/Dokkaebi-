@@ -32,12 +32,44 @@ def new_id() -> str:
     return str(uuid.uuid4())
 
 
+class SkillRuleRevision(Base):
+    """Append-only history of the server-served rules MD (docs/skill-serving-plan.md).
+
+    Latest row (max `version`) = the CURRENT rules served to every MCP client
+    (`get_skill_md` tool, `dokkaebi://skill.md` / `dokkaebi://skill/version`
+    resources) and shown in the admin console's Skill-rules section.
+
+    Append-only by design (the project's core principle): saving a new revision
+    NEVER mutates old rows — the history IS the audit trail (who changed the
+    rules, when, action = created | updated | reset). `actor` is a username
+    SNAPSHOT (like token_revocations.revoked_by), so the row survives user
+    deletion. Once any revision exists, the DB is the source of truth and the
+    repo file (`settings.skill_md_path`) is the SEED / reset source only
+    (service layer: DB-first, file-fallback, core/skill_rules.py)."""
+
+    __tablename__ = "skill_rule_revisions"
+    __table_args__ = (Index("ix_skill_rule_revisions_version", "version"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    version: Mapped[int] = mapped_column(Integer, unique=True)  # 1, 2, 3, ...
+    content_md: Mapped[str] = mapped_column(Text)
+    version_label: Mapped[str] = mapped_column(String(32), default="")  # from MD frontmatter (e.g. 1.0.0); "" = unlabelled
+    action: Mapped[str] = mapped_column(String(16))  # created | updated | reset
+    actor: Mapped[str] = mapped_column(String(64))  # username snapshot
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class User(Base):
     __tablename__ = "users"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    key_hash: Mapped[str] = mapped_column(String(64))  # sha256 of the user's token
+    # LEGACY (pre-`tokens`-table): sha256 of the user's single token. The auth
+    # fallback that read it was REMOVED 2026-11-29 (docs/auth-redesign-plan.md
+    # §5.6) — rows were backfilled into `tokens` (server/main.py
+    # `_backfill_tokens`, migration 0013) and the column is no longer written.
+    # Kept (nullable) for row compatibility only.
+    key_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Admin tier (docs/mockups/admin-area/README.md): deployment-level settings
     # writes + cross-workspace actions require this. v1 is one flag, not RBAC.
@@ -59,10 +91,13 @@ class InviteCode(Base):
     Minted by an admin (users.is_admin). The RAW code is shown exactly once —
     at creation — and only its sha256 (`code_hash`) is stored, the same
     convention as tokens (core/common.py `hash_key`). A code dies the moment it
-    is claimed at registration (atomic conditional UPDATE in core/invites.register)
-    or when `expires_at` passes (created + DOKKAEBI_INVITE_TTL_DAYS, default 7),
-    whichever comes first. `created_by` is attribution only — any admin may
-    list/revoke (deployment tier, like deployment settings)."""
+    is claimed at registration — DISCARD-ON-USE (2026-11-29, the row is
+    hard-DELETED in the atomic claim, core/invites.register — the spec: "once
+    used, the code is expired and discarded") — or when `expires_at` passes
+    (created + DOKKAEBI_INVITE_TTL_DAYS, default 7), whichever comes first.
+    `used_at` / `used_by_user_id` survive only for pre-2026-11-29 legacy rows
+    (purged by the admin list view). `created_by` is attribution only — any
+    admin may list/revoke (deployment tier, like deployment settings)."""
 
     __tablename__ = "invite_codes"
 
@@ -73,6 +108,35 @@ class InviteCode(Base):
     used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)  # NULL = still usable
     used_by_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TokenRevocation(Base):
+    """Audit row for an ADMIN ON-BEHALF token revocation
+    (docs/auth-redesign-plan.md §4.4).
+
+    The credential row itself is hard-deleted (credentials die by deletion
+    everywhere); this row is the durable record: who (revoked_by = the minting
+    admin — `viewed_by` when the action came through the view-as carve-out),
+    which token (token_id + username snapshot), why (reason — REQUIRED),
+    and via_view_as (was the session a view-as session). The raw token value
+    is never stored here (sha256-only convention; the hash is not needed —
+    the row is gone)."""
+
+    __tablename__ = "token_revocations"
+    __table_args__ = (
+        Index("ix_token_revocations_user_id", "user_id"),
+        Index("ix_token_revocations_revoked_by", "revoked_by"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    token_id: Mapped[str] = mapped_column(String(36), index=True)  # the revoked token row's id
+    user_id: Mapped[str] = mapped_column(String(36), nullable=True)  # owner (survives user deletion without an FK)
+    username_snapshot: Mapped[str] = mapped_column(String(64))
+    token_type: Mapped[str] = mapped_column(String(16))  # 'mcp' | 'user'
+    revoked_by: Mapped[str] = mapped_column(String(36))  # minting admin's user id
+    reason: Mapped[str] = mapped_column(Text)  # REQUIRED at revocation time
+    via_view_as: Mapped[bool] = mapped_column(Boolean, default=False)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class PasswordResetOtp(Base):
@@ -104,16 +168,29 @@ class PasswordResetOtp(Base):
 class Token(Base):
     """One API credential row.
 
-    `subject_type='user'` — a workspace token. One LIVE token per user:
-    `login_or_create` 409s while a valid one exists, and the admin console's
-    issue button ROTATES (replaces). `expires_at` is enforced at auth time
-    (core/auth_users.authenticate); the worker purges expired rows (cleanup
-    only — never security). `expires_at NULL` = legacy long-lived row
-    (pre-TTL deployments; backfilled from users.key_hash).
+    `subject_type='user'` — a DASHBOARD SESSION token (password login /
+    registration). NON-EXPIRING (`expires_at NULL`); many may coexist; each is
+    individually revocable. Valid on the REST surface (server/deps.py refuses
+    `mcp` principals — surface separation, docs/auth-redesign-plan.md §8.1).
+
+    `subject_type='mcp'` — an MCP CLIENT token (dashboard MCP panel /
+    `POST /api/v1/mcp-tokens`). NON-EXPIRING; many may coexist; revocable by
+    the owner (no reason) or an admin ON BEHALF (reason required +
+    token_revocations audit row, core/admin_users.revoke_token_on_behalf).
+    Valid on the MCP surface only (dokkaebi_mcp/auth.py accepts mcp + agent).
 
     `subject_type='agent'` — a short-lived token minted from a long-lived
     agent credential (Option B, docs/MCP_guardrails-plan.md Part 6):
-    `subject_id` = agents.id, valid on the MCP surface only (REST 403s)."""
+    `subject_id` = agents.id, valid on the MCP surface only (REST 403s).
+
+    `subject_type='view_as'` — a 2 h READ-ONLY admin session bound to a target
+    workspace; `subject_id` = the minting admin (audit). One whitelisted
+    carve-out: the on-behalf token revocation (server/deps.py).
+
+    `expires_at` is enforced at auth time (core/auth_users.authenticate);
+    the worker purges expired rows (cleanup only — never security). The
+    one-live-token rule, TTL, and rotation were REMOVED 2026-11-29
+    (docs/auth-redesign-plan.md §5.6/§7)."""
 
     __tablename__ = "tokens"
     __table_args__ = (
@@ -126,8 +203,8 @@ class Token(Base):
     key_hash: Mapped[str] = mapped_column(String(64))  # sha256 of the token
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    subject_type: Mapped[str] = mapped_column(String(16), default="user")  # user | agent
-    subject_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # agent_id when subject_type='agent'
+    subject_type: Mapped[str] = mapped_column(String(16), default="user")  # user | mcp | agent | view_as
+    subject_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # agent_id ('agent') · minting admin ('view_as')
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
@@ -192,6 +269,10 @@ class Job(Base):
     # Project folder (docs/project-folders.md): explicit container for the job;
     # resolution is project || repo || "Unsorted".
     project: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    # Reporting surface (docs/reporting-area-plan.md §3): "work" (default, every
+    # existing job) or "reporting" — the dedicated reporting surface only, hidden
+    # from board/rail/search but fully auditable. Server-assigned (core/common.py).
+    surface: Mapped[str] = mapped_column(String(16), default="work", index=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -385,6 +466,7 @@ class Project(Base):
 
     members: Mapped[list["ProjectMember"]] = relationship(back_populates="project")
     summaries: Mapped[list["ProjectSummary"]] = relationship(back_populates="project")
+    report_feed: Mapped[list["ReportFeed"]] = relationship(back_populates="project")
 
 
 class JobLink(Base):
@@ -457,6 +539,57 @@ class ProjectSummary(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     project: Mapped["Project"] = relationship(back_populates="summaries")
+
+
+class ReportFeed(Base):
+    """Reporting-surface feed (docs/reporting-area-plan.md) — one row per
+    AI-summary request. Append-only by design (no delete endpoint), like
+    ProjectSummary: the feed is the audit trail of who asked, over what
+    timeframe, which agent summarized with which model, and the fed-in result.
+
+    Lifecycle: `requested` → (the agent picks it up) `in_progress` → `fed`
+    | `failed` | `stalled` (reaper, phase 4). The `ludicrous` full record
+    (source_report_id) is the INPUT the agent's LLM condenses; the fed-in
+    headline/details + model/tokens/cost are the OUTPUT (attribution). The
+    producing job is surface-scoped (jobs.surface = "reporting"), so the run
+    is hidden from the work board but fully auditable.
+
+    `template` is RESERVED for the custom-MD phase (admin-area served MD,
+    shared with the skill-sets section) — null/standard in v1.
+
+    Timeframe (decision 6): USER-SELECTED — range_from/range_to are the source
+    of truth; `window` is stored as "custom" (the project_summaries convention).
+    Smallest span 1 hour, max = all-time of project."""
+
+    __tablename__ = "report_feed"
+    __table_args__ = (Index("ix_report_feed_proj_created", "project_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    window: Mapped[str] = mapped_column(String(8), default="custom")  # "custom" — the bounds below are the range
+    range_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    range_to: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    level: Mapped[str] = mapped_column(String(16))  # the INPUT level — v1: "ludicrous" (the full record)
+    state: Mapped[str] = mapped_column(String(16), default="requested", index=True)  # requested|in_progress|fed|failed|stalled
+    requester: Mapped[str] = mapped_column(String(64))  # the human who started it
+    source_report_id: Mapped[str] = mapped_column(ForeignKey("project_summaries.id", ondelete="RESTRICT"))  # the ludicrous record used as input → "view full record ↗"
+    agent_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True
+    )  # the MCP agent that performed it (set on feed-in)
+    model: Mapped[str | None] = mapped_column(String(128), nullable=True)  # the agent's model (attribution)
+    producing_job_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True
+    )  # the surface-scoped job that did the work
+    headline: Mapped[str | None] = mapped_column(Text, nullable=True)  # set on feed-in
+    details: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # {done, in_progress, next, risks}
+    tokens_in: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    tokens_out: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    cost_usd: Mapped[float | None] = mapped_column(Numeric(12, 4), nullable=True)
+    template: Mapped[str | None] = mapped_column(String(32), nullable=True)  # RESERVED for the custom-MD phase; v1 = null
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    fed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    project: Mapped["Project"] = relationship(back_populates="report_feed")
 
 
 class Setting(Base):

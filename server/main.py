@@ -14,7 +14,7 @@ from sqlalchemy import select
 from core import models as m
 from core import service
 from core.config import settings
-from core.db import Base, SessionLocal, engine
+from core.db import Base, SessionLocal, engine, ensure_jobs_surface
 
 # Routers — one APIRouter per domain; handler function names are unchanged so the
 # OpenAPI contract (paths, methods, operationIds) is identical to the pre-split app.
@@ -24,6 +24,7 @@ from server.routers import gateway as _gateway_router
 from server.routers import imports as _imports_router
 from server.routers import jobs as _jobs_router
 from server.routers import projects as _projects_router
+from server.routers import reporting as _reporting_router
 from server.routers import meta as _meta_router
 from server.routers import oauth as _oauth_router
 from server.routers import search as _search_router
@@ -46,6 +47,49 @@ def _backfill_tokens() -> None:
             if exists is None:
                 db.add(m.Token(user_id=user.id, key_hash=user.key_hash))
         db.commit()
+
+
+def _migrate_auth_redesign() -> None:
+    """users.key_hash → NULLABLE (docs/auth-redesign-plan.md §5.6): the column
+    is no longer WRITTEN (the auth fallback + legacy sync were removed
+    2026-11-29), but EXISTING SQLite tables still carry the old NOT NULL
+    constraint — create_all never alters existing tables, so a fresh user
+    insert would fail (caught by the 2026-11-29 build-pass smoke test).
+
+    Idempotent: a no-op on fresh DBs (create_all already made it nullable) and
+    once applied. Postgres drops the constraint in place. SQLite can't change
+    nullability in place — the table is rebuilt (the alembic "12-step"),
+    preserving every existing column/index. Formal record: migration 0013."""
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    cols = insp.get_columns("users")
+    kh = next((c for c in cols if c["name"] == "key_hash"), None)
+    if kh is None or kh.get("nullable", True):
+        return  # fresh DB or already migrated
+    if engine.dialect.name != "sqlite":
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE users ALTER COLUMN key_hash DROP NOT NULL"))
+        return
+
+    def _col_sql(c: dict) -> str:
+        name, typ = f'"{c["name"]}"', str(c["type"])
+        sql = f"{name} {typ}" + ("" if c["name"] == "key_hash" or c.get("nullable") else " NOT NULL")
+        if c.get("default"):
+            sql += f" DEFAULT {c['default']}"
+        return sql
+
+    idxs = [ix for ix in insp.get_indexes("users") if "autoindex" not in ix["name"]]
+    names = ", ".join(f'"{c["name"]}"' for c in cols)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE users_mig0013 (" + ", ".join(_col_sql(c) for c in cols) + ", PRIMARY KEY (\"id\"))"))
+        conn.execute(text(f"INSERT INTO users_mig0013 ({names}) SELECT {names} FROM users"))
+        conn.execute(text("DROP TABLE users"))  # allowed in SQLite even with FK children (tokens, …)
+        conn.execute(text("ALTER TABLE users_mig0013 RENAME TO users"))
+        for ix in idxs:
+            col_list = ", ".join(f'"{c}"' for c in ix["column_names"])
+            kw = "UNIQUE " if ix.get("unique") else ""
+            conn.execute(text(f'CREATE {kw}INDEX IF NOT EXISTS "{ix["name"]}" ON users ({col_list})'))
 
 
 def _seed_projects() -> None:
@@ -192,6 +236,8 @@ async def lifespan(_: FastAPI):
     _migrate_swarm_v2()
     _migrate_token_subjects()
     _migrate_invite_auth()
+    _migrate_auth_redesign()
+    ensure_jobs_surface()  # reporting surface (docs/reporting-area-plan.md §3) — migration 0015
     _backfill_tokens()
     _seed_projects()
     _seed_bootstrap_admin()
@@ -222,6 +268,7 @@ app.include_router(_users_router.router)
 app.include_router(_oauth_router.router)
 app.include_router(_jobs_router.router)
 app.include_router(_projects_router.router)
+app.include_router(_reporting_router.router)
 app.include_router(_sessions_router.router)
 app.include_router(_sql_router.router)
 app.include_router(_imports_router.router)

@@ -45,6 +45,23 @@ body {
   animation: swarmBreathe 2.6s ease-in-out infinite;
 }
 
+/* ── Reporting area (docs/reporting-area-plan.md): the live feed's choreography,
+   1:1 from the approved mockup (docs/mockups/reporting-area/index.html) —
+   .flash (an in-flight entry flips to fed) + .slide-in (a new in-flight
+   entry appears at the top of the feed). ── */
+@keyframes reportFlash {
+  0% { box-shadow: 0 0 0 0 rgba(34, 211, 238, .5); }
+  30% { box-shadow: 0 0 0 7px rgba(34, 211, 238, .18); }
+  100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0); }
+}
+.report-flash { animation: reportFlash 1.1s ease; }
+
+@keyframes reportSlideIn {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.report-slide-in { animation: reportSlideIn .4s ease; }
+
 /* merge-mode source bubble — pulsing amber glow (mock .circle.mergeSrc) */
 @keyframes swarmMergePulse {
   0%, 100% { filter: drop-shadow(0 0 4px rgba(251, 191, 36, .25)); }

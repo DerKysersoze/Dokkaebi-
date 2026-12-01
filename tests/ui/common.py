@@ -43,9 +43,11 @@ def _get(path: str, tok: str) -> dict:
         return json.loads(r.read())
 
 
-# One live token per workspace (2026-11-28 token model): a valid token 409s on
-# re-login, so the harness keeps the raw key it was issued and ROTATES to refresh
-# the TTL between runs. The cache file lives next to this module (git-ignored).
+# Session tokens do NOT expire (2026-11-29 token model, docs/auth-redesign-plan.md):
+# a cached key stays valid until explicitly revoked, so the harness only needs to
+# VERIFY the cache against the API and fall back to a fresh login when it is dead.
+# (The old one-live-token rotation dance is gone — plan §5.6.) The cache file
+# lives next to this module (git-ignored).
 _CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".token-cache")
 
 
@@ -55,17 +57,14 @@ def get_token(username: str = USER) -> str:
     if os.path.exists(cache):
         cached = open(cache, encoding="utf-8").read().strip()
         try:
-            _get("/api/v1/users/me", cached)  # still valid → refresh its TTL via rotation
+            _get("/api/v1/users/me", cached)  # still valid → reuse (tokens don't expire)
         except Exception:
-            pass  # expired/revoked → fall through to a fresh login (purges the dead row)
+            pass  # revoked/dead → fall through to a fresh login
         else:
-            try:
-                return _write_cache(cache, _post("/api/v1/tokens", None, cached)["token"])
-            except Exception:
-                return cached  # rotation blocked (shouldn't be) — the valid token still works
-    # No usable cached key: login issues the workspace's one live token (fresh user,
-    # or post-expiry). If a valid token exists that WE don't hold the key to, this
-    # 409s — revoke it in the admin console first ("+ new token" rotates).
+            return cached
+    # No usable cached key: open-signup login issues a fresh session token.
+    # Tokens coexist (plan §4.2) — a live token we don't hold the key to no
+    # longer blocks this (the old 409 one-live-token rule is gone).
     return _write_cache(cache, _post("/api/v1/users", {"username": username}, None)["token"])
 
 

@@ -51,8 +51,10 @@ def create_invite(user: AuthUser = Depends(user_dep)) -> dict:
 
 @router.get("/api/v1/invites")
 def list_invites(user: AuthUser = Depends(user_dep)) -> dict:
-    """Admin tier: newest-first code metadata (status used/expired/active,
-    used_by). Raw codes are unrecoverable by design."""
+    """Admin tier: newest-first ACTIVE code metadata. Used codes are
+    DISCARDED on claim (row deleted — docs/auth-redesign-plan.md §5.3) and
+    expired ones are purged on listing (self-cleaning panel). Raw codes are
+    unrecoverable by design."""
     if not bool(getattr(user, "is_admin", False)):
         raise HTTPException(403, "admin role required for invite codes (users.is_admin)")
     with SessionLocal() as db:
@@ -64,8 +66,8 @@ def list_invites(user: AuthUser = Depends(user_dep)) -> dict:
 
 @router.delete("/api/v1/invites/{invite_id}")
 def revoke_invite(invite_id: str, user: AuthUser = Depends(user_dep)) -> dict:
-    """Admin tier: delete an UNUSED code (409 when already used — the audit
-    row stays; 404 when unknown)."""
+    """Admin tier: delete an UNUSED code (404 when unknown — used codes are
+    discarded on claim, so there is no used row to find)."""
     if not bool(getattr(user, "is_admin", False)):
         raise HTTPException(403, "admin role required for invite codes (users.is_admin)")
 
@@ -79,8 +81,11 @@ def revoke_invite(invite_id: str, user: AuthUser = Depends(user_dep)) -> dict:
 @router.post("/api/v1/register", status_code=201)
 def register(payload: UserRegister) -> UserCreated:
     """Create a user from the combo: username + password + one-time invite
-    code. The code is consumed atomically (one-time) and dies at 7 days if
-    unused. Returns the new workspace token (shown once)."""
+    code. The code is consumed AND DISCARDED atomically (one-time — the row
+    is deleted on claim, docs/auth-redesign-plan.md §5.3) and dies at 7 days
+    if unused. The password is checked against the deployment policy (400
+    when it fails — before the code is burned). Returns the new workspace
+    SESSION token (shown once)."""
 
     def run(db):
         user, key = service.register(db, payload.username, payload.password, payload.invite_code)
@@ -91,11 +96,10 @@ def register(payload: UserRegister) -> UserCreated:
 
 @router.post("/api/v1/login")
 def login(payload: UserLogin) -> dict:
-    """Password login → token, under the one-live-token rule: 401 uniform
+    """Password login → a fresh SESSION token (non-expiring; tokens coexist —
+    docs/auth-redesign-plan.md §3, no one-live-token rule). 401 uniform
     (unknown user / no password / wrong password), 403 `password change
-    required` while must_change_password is set (no token issued), 409 while
-    a valid token already exists — use the stored raw key or rotate from the
-    admin console."""
+    required` while must_change_password is set (no token issued)."""
 
     def run(db):
         key = service.login(db, payload.username, payload.password)
@@ -106,9 +110,10 @@ def login(payload: UserLogin) -> dict:
 
 @router.post("/api/v1/change-password")
 def change_password(payload: ChangePassword) -> dict:
-    """Verify the current password and set a new one (min 8 chars). Clears
-    must_change_password. 404 unknown user · 400 legacy token-only account ·
-    401 wrong current password."""
+    """Verify the current password and set a new one (must satisfy the
+    deployment password policy — default min 8; 400 with the active
+    requirement when it fails). Clears must_change_password. 404 unknown
+    user · 400 legacy token-only account · 401 wrong current password."""
 
     def run(db):
         service.change_password(db, payload.username, payload.current_password, payload.new_password)
@@ -121,9 +126,10 @@ def change_password(payload: ChangePassword) -> dict:
 def reset_password(payload: ResetPassword) -> dict:
     """Redeem an admin-minted one-time reset code (login screen: the code goes
     in the password field + new password). 404 unknown user · 401 invalid code
-    (uniform) · 400 already used / expired. When the code was minted with
-    kill_live_tokens (admin's toggle), the user's live tokens are purged so a
-    fresh login with the new password is allowed by the one-live-token rule."""
+    (uniform) · 400 already used / expired · 400 new password fails the
+    deployment policy (checked BEFORE the code is burned). When the code was
+    minted with kill_live_tokens (admin's toggle, default ON — Q4), the
+    user's live tokens — session AND mcp — are purged."""
 
     def run(db):
         service.reset_password(db, payload.username, payload.otp, payload.new_password)

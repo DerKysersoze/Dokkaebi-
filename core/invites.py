@@ -8,11 +8,20 @@ convention as tokens (core/common.py `hash_key`). A new user registers with
 win) and dies at `used_at` or `expires_at` (created + `invite_ttl_days`,
 default 7) — whichever comes first.
 
-Login verifies the password, then follows the EXISTING one-live-token rule
-(core/auth_users.py): 409 while a valid token exists, purge + issue otherwise.
-While `users.must_change_password` is set (the bootstrapped admin/admin
-account) login 403s BEFORE any token is issued, and `change_password` clears
-the flag.
+Login verifies the password, then issues a fresh SESSION token
+(core/auth_users.issue_session_token) — NON-EXPIRING, coexisting with any
+other live tokens (the one-live-token rule and the 409 were REMOVED
+2026-11-29, docs/auth-redesign-plan.md §5.6). While
+`users.must_change_password` is set (the bootstrapped admin/admin account)
+login 403s BEFORE any token is issued, and `change_password` clears the flag.
+
+Password complexity is admin-settable (core/settings.password_policy —
+default: min 8 chars, no class requirements, Q2) and is enforced in
+`register`, `change_password`, and the OTP reset (core/password_reset.py).
+
+USED INVITE CODES ARE DISCARDED: the atomic claim DELETEs the row (the spec:
+once used, the code is expired and discarded — not retained). Expired rows
+are purged when the admin lists codes (self-cleaning panel).
 
 Legacy token-only users (open signup / seed script, `password_hash` NULL) keep
 authenticating with their tokens; password endpoints 400/401 for them.
@@ -23,7 +32,7 @@ import hmac
 import secrets
 from datetime import timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete as _delete, select
 from sqlalchemy.orm import Session
 
 from . import auth_users
@@ -102,6 +111,44 @@ def _invite_ttl_days() -> int:
         return 7
 
 
+# ---------------------------------------------------------------- password policy
+# Admin-settable (core/settings ADMIN_KEYS `password_policy`). Default
+# (Q2 confirmed 2026-11-29): min length 8, NO character-class requirements —
+# "by default just alphanumeric that's over 8 char required".
+
+DEFAULT_PASSWORD_POLICY: dict = {
+    "min_length": 8,
+    "require_upper": False,
+    "require_digit": False,
+    "require_symbol": False,
+}
+
+
+def _policy(db: Session) -> dict:
+    try:
+        from .settings import password_policy
+
+        return password_policy(db)
+    except Exception:
+        return dict(DEFAULT_PASSWORD_POLICY)
+
+
+def check_password_policy(db: Session, password: str) -> None:
+    """Enforce the deployment password policy at SET time (register, change,
+    OTP reset). 400 with a readable message naming the active requirement.
+    Existing passwords are never retroactively validated."""
+    p = _policy(db)
+    min_len = int(p.get("min_length", 8))
+    if len(password) < min_len:
+        raise ServiceError(400, f"password must be at least {min_len} characters")
+    if p.get("require_upper") and not any(c.isupper() for c in password):
+        raise ServiceError(400, "password must contain at least one uppercase letter")
+    if p.get("require_digit") and not any(c.isdigit() for c in password):
+        raise ServiceError(400, "password must contain at least one digit")
+    if p.get("require_symbol") and not any(not c.isalnum() for c in password):
+        raise ServiceError(400, "password must contain at least one symbol")
+
+
 def create_invite(db: Session, admin) -> tuple[m.InviteCode, str]:
     """Mint a one-time code for an admin. Returns (row, RAW code) — the raw
     string is returned to the caller exactly once and never stored."""
@@ -124,47 +171,39 @@ def _require_admin(admin) -> None:
 
 
 def list_invites(db: Session, admin) -> list[dict]:
-    """Newest-first invite rows (metadata only — raw codes are unrecoverable
-    by design). `status`: used > expired > active."""
+    """Usable invite codes, newest first (metadata only — raw codes are
+    unrecoverable by design). SELF-CLEANING (2026-11-29, plan §5.3): expired
+    rows — and any stray used rows from before the discard-on-use change —
+    are DELETED here as the panel is viewed; used codes no longer exist
+    (the atomic claim deletes them, `register`)."""
     _require_admin(admin)
     now = _now()
-    rows = db.scalars(select(m.InviteCode).order_by(m.InviteCode.created_at.desc()).limit(200)).all()
+    rows = db.scalars(select(m.InviteCode).order_by(m.InviteCode.created_at.desc()).limit(500)).all()
     out = []
     for inv in rows:
-        expires = auth_users._aware(inv.expires_at)
-        if inv.used_at is not None:
-            status = "used"
-        elif expires <= now:
-            status = "expired"
-        else:
-            status = "active"
-        used_by = None
-        if inv.used_by_user_id:
-            u = db.get(m.User, inv.used_by_user_id)
-            used_by = u.username if u else None
+        if inv.used_at is not None or auth_users._aware(inv.expires_at) <= now:
+            db.delete(inv)  # discarded per spec (used) / window closed (expired)
+            continue
         out.append(
             {
                 "id": inv.id,
                 "created_at": inv.created_at.isoformat() if inv.created_at else None,
                 "expires_at": inv.expires_at.isoformat() if inv.expires_at else None,
-                "used_at": inv.used_at.isoformat() if inv.used_at else None,
-                "used_by": used_by,
                 "created_by_id": inv.created_by,
-                "status": status,
+                "status": "active",
             }
         )
     return out
 
 
 def revoke_invite(db: Session, admin, invite_id: str) -> None:
-    """Delete an UNUSED code. 409 when already used (audit trail stays),
-    404 when unknown. Any admin may revoke (deployment tier)."""
+    """Delete a code the admin doesn't want to hand out. 404 when unknown
+    (used codes no longer exist — the claim deletes them; expired ones are
+    purged by list_invites). Any admin may revoke (deployment tier)."""
     _require_admin(admin)
     inv = db.get(m.InviteCode, invite_id)
     if inv is None:
         raise ServiceError(404, "invite code not found")
-    if inv.used_at is not None:
-        raise ServiceError(409, "invite code already used — it cannot be revoked (audit row kept)")
     db.delete(inv)
 
 
@@ -173,12 +212,13 @@ def revoke_invite(db: Session, admin, invite_id: str) -> None:
 def register(db: Session, username: str, password: str, code: str) -> tuple[m.User, str]:
     """Create a user from the username/password/invite-code combo.
 
-    Order: username uniqueness (409) → code lookup (400 invalid) → used (400)
-    → expired (400) → user row + token (the token INSERT is what fills the
-    NOT NULL users.key_hash, and materializes user.id for the claim FK) →
-    ATOMIC claim (conditional UPDATE, rowcount must be 1). A concurrent claim
-    or a code that expired in the same instant rolls back user AND token and
-    fails the registration."""
+    Order: username uniqueness (409) → code lookup (400 invalid) → used
+    (400) → expired (400) → PASSWORD POLICY (400, admin-settable) → user row
+    + SESSION token (non-expiring; materializes user.id for the claim) →
+    ATOMIC claim-AND-DISCARD (conditional DELETE, rowcount must be 1 — the
+    spec: once used, the code is expired and discarded, not retained).
+    A concurrent claim or a code that expired in the same instant rolls back
+    user AND token and fails the registration."""
     username = username.strip().lower()
     if not username:
         raise ServiceError(422, "username is required")
@@ -191,26 +231,25 @@ def register(db: Session, username: str, password: str, code: str) -> tuple[m.Us
     if inv.used_at is not None:
         raise ServiceError(400, "invite code already used — ask an admin for a fresh one")
     if auth_users._aware(inv.expires_at) <= _now():
-        raise ServiceError(400, "invite code expired (7-day window closed) — ask an admin for a fresh one")
+        raise ServiceError(400, "invite code expired (window closed) — ask an admin for a fresh one")
+    check_password_policy(db, password)
 
     user = m.User(username=username, password_hash=hash_password(password))
     db.add(user)
-    # _issue_token MUST run before any flush of this user: users.key_hash is
-    # NOT NULL and is only filled there (same ordering constraint as
-    # create_user/login_or_create in core/auth_users.py). It also materializes
-    # user.id for the claim FK below.
-    key = auth_users._issue_token(db, user, expires_at=auth_users.token_expires_at(db))
+    # The SESSION token (non-expiring, 2026-11-29 model) is issued for
+    # immediate use; it also materializes user.id (Python-side default) so
+    # the claim below can reference it.
+    key = auth_users.issue_session_token(db, user)
 
     now = _now()
     # synchronize_session=False: the atomic claim must not trigger SQLAlchemy's
     # post-synchronize evaluation of the WHERE clause against identity-map
     # objects — the loaded `inv` row carries a NAIVE datetime (SQLite strips
     # tz) and comparing it to the aware `now` clause raises TypeError. The
-    # UPDATE itself is plain SQL; we never read `inv` state after this.
+    # DELETE itself is plain SQL; we never read `inv` state after this.
     res = db.execute(
-        update(m.InviteCode)
+        _delete(m.InviteCode)
         .where(m.InviteCode.id == inv.id, m.InviteCode.used_at.is_(None), m.InviteCode.expires_at > now)
-        .values(used_at=now, used_by_user_id=user.id)
         .execution_options(synchronize_session=False)
     )
     if not res.rowcount:
@@ -222,33 +261,31 @@ def register(db: Session, username: str, password: str, code: str) -> tuple[m.Us
 
 
 def login(db: Session, username: str, password: str) -> str:
-    """Password login → token, under the one-live-token rule.
+    """Password login → a fresh SESSION token (non-expiring, coexisting — the
+    one-live-token rule, the 409, and the purge were REMOVED 2026-11-29,
+    docs/auth-redesign-plan.md §5.6; logging in never invalidates another
+    browser or an MCP client's token).
 
     401 uniform (user unknown, no password set, or wrong password — the
     response never says which). 403 `password change required` while
-    `must_change_password` is set — BEFORE any token is issued. 409 while a
-    valid token already exists (use the stored raw key, or rotate from the
-    admin console) — the existing rule from core/auth_users.login_or_create."""
+    `must_change_password` is set — BEFORE any token is issued."""
     username = username.strip().lower()
     user = db.scalar(select(m.User).where(m.User.username == username))
     if user is None or not user.password_hash or not verify_password(password, user.password_hash):
         raise ServiceError(401, "invalid username or password")
     if user.must_change_password:
         raise ServiceError(403, "password change required — POST /api/v1/change-password first (no token issued)")
-    if auth_users._live_user_token(db, user.id) is not None:
-        raise ServiceError(
-            409,
-            "a valid token already exists for this workspace — use your stored one, "
-            "or replace it with '+ new token' in the admin console",
-        )
-    auth_users._purge_user_tokens(db, user.id)
-    return auth_users._issue_token(db, user, expires_at=auth_users.token_expires_at(db))
+    return auth_users.issue_session_token(db, user)
 
 
 def change_password(db: Session, username: str, current_password: str, new_password: str) -> m.User:
-    """Set a new password (min 8 chars enforced by the request schema).
+    """Set a new password. The NEW password must satisfy the deployment
+    password policy (core/settings.password_policy — default min 8, admin-
+    settable; enforced HERE so the error names the active rule).
     Clears `must_change_password`. 404 unknown user, 400 legacy token-only
-    account (no password to verify), 401 wrong current password."""
+    account (no password to verify), 401 wrong current password, 400 policy.
+    Changing the password does NOT touch any token (session + mcp keep
+    working — invalidation is the explicit admin/user revoke action)."""
     username = username.strip().lower()
     user = db.scalar(select(m.User).where(m.User.username == username))
     if user is None:
@@ -257,6 +294,7 @@ def change_password(db: Session, username: str, current_password: str, new_passw
         raise ServiceError(400, "this account has no password (legacy token-only user) — authenticate with your token")
     if not verify_password(current_password, user.password_hash):
         raise ServiceError(401, "current password is incorrect")
+    check_password_policy(db, new_password)
     user.password_hash = hash_password(new_password)
     user.must_change_password = False
     return user
@@ -267,28 +305,21 @@ def bootstrap_admin(db: Session) -> None:
     (is_admin, must_change_password until the first change). Three entry states:
 
     - no `admin` user → create one via `create_user` (which auto-issues a
-      token — see purge note below);
+      session token — harmless: login never 409s anymore, 2026-11-29 model);
     - `admin` exists with NO password — a legacy token-only account (e.g. made
       by open signup before invite auth existed; a passwordless account can
       NEVER password-login, so admin/admin would be dead on that deployment)
       → ADOPT it: default password + admin flag + force-change;
     - `admin` exists WITH a password → a real account, never touched.
 
-    In the first two cases any live token is purged afterwards, because the
-    one-live-token rule (409 on login while a valid token exists) would then
-    lock the admin out of their first login. After the purge the account has
-    no live credential: first login is a real password login."""
+    (The old token-purge workaround existed only to dodge the one-live-token
+    409 on the first login — that rule is gone, docs/auth-redesign-plan.md
+    §5.6 — so no purge here anymore.)"""
     user = db.scalar(select(m.User).where(m.User.username == "admin"))
     if user is not None and user.password_hash:
         return  # real account with its own password — leave it alone
     if user is None:
         user, _ = auth_users.create_user(db, "admin")
-    # Materialize any pending state BEFORE the SQL purge: _purge_user_tokens
-    # deletes by SQL and would not see a row still pending in this session
-    # (rowcount 0 → the commit would flush the INSERT and leave a LIVE token,
-    # which the one-live-token rule would then use to 409 the first login).
-    db.flush()
     user.password_hash = hash_password("admin")
     user.is_admin = True
     user.must_change_password = True
-    auth_users._purge_user_tokens(db, user.id)

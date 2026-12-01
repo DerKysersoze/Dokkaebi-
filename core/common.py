@@ -1,13 +1,33 @@
 """Shared primitives: errors, time helper, hashing, folder resolution and constants."""
 
 import hashlib
+import re
 from datetime import datetime, timezone
 
 EVENT_TYPES = ("system", "progress", "decision", "tool_call", "artifact", "error", "handoff", "note", "message")
 
+# The six PUBLIC work kinds an agent may write (the MCP Literal enum). `system`,
+# `handoff`, `message` are server/conversation rows — context, not work — and
+# never count toward "work logged" (docs/skill-serving-plan.md §3, the
+# zero-work job_complete hard rule).
+WORK_EVENT_KINDS = ("progress", "decision", "tool_call", "artifact", "error", "note")
+
+# Session unique-ID (docs/skill-serving-plan.md): exactly 5 alphanumerics, '#',
+# exactly 10 alphanumerics. Validated server-side in create_job — malformed IDs
+# 422 on the FIRST job call with this regex in the hint, not at handoff.
+UNIQUE_ID_RE = re.compile(r"^[A-Za-z0-9]{5}#[A-Za-z0-9]{10}$")
+
 MESSAGE_ROLES = ("user", "assistant")  # P2 conversation mirrors
 
 JOB_STATUSES = ("active", "paused", "handoff", "completed", "failed")
+
+# Reporting surface (docs/reporting-area-plan.md §3): every job is filed for
+# exactly one surface. "work" = the work board (every existing job); "reporting"
+# = the dedicated reporting surface only — excluded from the board / rail /
+# search (one filter point: core/views.py + core/search.py), still fully
+# auditable via the job detail view. Server-assigned — never exposed on JobCreate.
+SURFACE_WORK = "work"
+SURFACE_REPORTING = "reporting"
 
 class ServiceError(Exception):
     def __init__(self, status: int, message: str):

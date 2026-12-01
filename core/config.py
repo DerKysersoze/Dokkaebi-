@@ -65,13 +65,27 @@ class Settings(BaseSettings):
     reaper_idle_seconds: int = 900
     worker_poll_seconds: float = 0.5
 
-    # Token lifetime (seconds) for newly issued tokens — user dashboard tokens AND
-    # agent tokens minted from credentials. Admin-tunable at runtime via the
-    # settings registry (`token_ttl_seconds`); the `tokens_never_expire` setting
-    # issues tokens with no expiry instead. A token issued before its TTL passes
-    # stays valid — the TTL is not retroactive. Default 1 h.
+    # Token lifetime (seconds) — AGENT tokens only (Option B, minted from a
+    # long-lived credential). 2026-11-29 (docs/auth-redesign-plan.md §5.6):
+    # the admin-tunable `token_ttl_seconds` / `tokens_never_expire` settings
+    # were removed with the rotation machinery — session + mcp tokens are
+    # non-expiring by design; this env is now the sole agent-token TTL default.
     token_ttl_seconds: int = 3600
     log_level: str = "INFO"
+
+    # Server-side skill/MD serving (docs/skill-serving-plan.md): the canonical
+    # rules MD. Relative paths resolve from the repo root (the core/ package's
+    # parent), so the MCP server, API, and worker all see the same file.
+    skill_md_path: str = "docs/skill/dokkaebi-skill.md"
+    # Hard cap on the rules MD (seed file AND saved revisions) — it lands in
+    # model context, so it stays document-sized, never payload-sized.
+    skill_md_max_bytes: int = 32_768
+    # Hard rule (docs/skill-serving-plan.md §3, approved 2026-11-30): the AGENT
+    # channel cannot job_complete a job with zero work-log events — a completed
+    # job with no record defeats the observability contract. Escape hatches:
+    # meta.no_log=true declared at job_create, or the human Close-job card
+    # (manual=True). job_fail is exempt (the failure IS the record).
+    require_log_before_complete: bool = True
 
 
 settings = Settings()

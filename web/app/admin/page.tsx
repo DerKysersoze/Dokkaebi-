@@ -6,10 +6,15 @@
  *
  * One scroll, left nav anchors:
  *   Console · everyone      Status · Connections (the home of MCP sessions)
- *   You · user-level        Board & display · Digest preference · Your tokens
- *   Deployment · admin      Access & signup · Models & digests · Session behavior
- *                           · Storage & limits  (writes 403 without users.is_admin;
- *                           values stay readable — env stays the ops default)
+ *   You · user-level        Board & display · Digest preference
+ *   Deployment · admin      Access & signup (incl. password policy) · Models &
+ *                           digests · Session behavior · Storage & limits
+ *                           (writes 403 without users.is_admin; values stay
+ *                           readable — env stays the ops default)
+ *
+ * MCP tokens live in the top-right "MCP" button (UserCluster → MCPPanel,
+ * docs/auth-redesign-plan.md §5.5) — the old "Your tokens" section and the
+ * TTL settings were removed with the rotation machinery (plan §5.6).
  *
  * Sections live in web/components/admin/*.tsx — this file is the container:
  * state, derived data, writes, and the page shell (header / nav / footer).
@@ -17,16 +22,17 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { api, token, enterViewAs, Me, MCPSession, MCPSessionCall, Overview, SettingRow, TokenView, InviteCodeView, AdminUserView, ResetOtpTicket, ViewAsTicket } from "../../lib/api";
+import { api, token, enterViewAs, Me, MCPSession, MCPSessionCall, Overview, SettingRow, InviteCodeView, AdminUserView, ResetOtpTicket, ViewAsTicket, SkillRuleView } from "../../lib/api";
 import { useShell } from "../../components/AppShell";
 import { UserCluster } from "../../components/UserCluster";
 import { OverviewPanel } from "../../components/admin/OverviewPanel";
 import { ConnectionsPanel } from "../../components/admin/ConnectionsPanel";
 import { YouSettingsPanel } from "../../components/admin/YouSettingsPanel";
-import { TokensPanel } from "../../components/admin/TokensPanel";
 import { InvitesPanel } from "../../components/admin/InvitesPanel";
 import { UsersPanel, UserDetails } from "../../components/admin/UsersPanel";
 import { DeploymentSettingsPanel } from "../../components/admin/DeploymentSettingsPanel";
+import { SkillRulesPanel } from "../../components/admin/SkillRulesPanel";
+import { ReportingTemplatePanel } from "../../components/admin/ReportingTemplatePanel";
 
 export default function AdminConsole() {
   const { me: shellMe } = useShell();
@@ -35,8 +41,6 @@ export default function AdminConsole() {
   const [allSessions, setAllSessions] = useState<MCPSession[]>([]);
   const [myRows, setMyRows] = useState<SettingRow[]>([]);
   const [admRows, setAdmRows] = useState<SettingRow[]>([]);
-  const [tokens, setTokens] = useState<TokenView[]>([]);
-  const [newToken, setNewToken] = useState<string | null>(null);
   // Invite codes (admin tier only — 403 for members; docs/mockups/invite-codes/README.md)
   const [invites, setInvites] = useState<InviteCodeView[]>([]);
   const [newInvite, setNewInvite] = useState<{ code: string; expires_at: string } | null>(null);
@@ -46,6 +50,9 @@ export default function AdminConsole() {
   const [viewAsTicket, setViewAsTicket] = useState<ViewAsTicket | null>(null);
   const [details, setDetails] = useState<Record<string, UserDetails>>({});
   const [detailsBusy, setDetailsBusy] = useState<Record<string, boolean>>({});
+  // Skill rules (docs/skill-serving-plan.md) — readable by every workspace,
+  // writes admin tier; the panel owns its own writes/history.
+  const [skillRule, setSkillRule] = useState<SkillRuleView | null>(null);
 
   // Connections filters (client-side — one fetch, instant chips)
   const [stateF, setStateF] = useState<"all" | "live" | "ended">("all");
@@ -66,20 +73,24 @@ export default function AdminConsole() {
   const loadAll = useCallback(async () => {
     try {
       setErr({});
-      const [m, ov, sess, my, adm, tk] = await Promise.all([
+      const [m, ov, sess, my, adm] = await Promise.all([
         api.me(),
         api.overview(),
         api.adminSessions("?state=all&limit=100&include_hidden=true"),
         api.mySettings(),
         api.adminSettings(),
-        api.tokens(),
       ]);
       setMe(m);
       setOverview(ov);
       setAllSessions(sess.sessions);
       setMyRows(my.settings);
       setAdmRows(adm.settings);
-      setTokens(tk.tokens);
+      try {
+        setSkillRule(await api.skillRules());
+      } catch (e: any) {
+        if (e.auth) { location.href = "/"; return; }
+        setErr((x) => ({ ...x, "skill-rules": e.message || String(e) }));
+      }
       if (m.is_admin) {
         try {
           setInvites((await api.invites()).invites);
@@ -153,7 +164,11 @@ export default function AdminConsole() {
     }
   }
 
-  async function putAdmin(key: string, value: boolean | number | string | null, revert?: () => void) {
+  async function putAdmin(
+    key: string,
+    value: boolean | number | string | Record<string, boolean | number> | null,
+    revert?: () => void,
+  ) {
     if (!isAdmin) {
       setErr((x) => ({ ...x, [key]: "admin role required — deployment settings are read-only for you" }));
       return;
@@ -205,17 +220,6 @@ export default function AdminConsole() {
     }
   }
 
-  async function issueToken() {
-    try {
-      const r = await api.issueToken();
-      setNewToken(r.token);
-      setTokens((await api.tokens()).tokens);
-    } catch (e: any) {
-      if (e.auth) { location.href = "/"; return; }
-      setErr((x) => ({ ...x, tokens: e.message || String(e) }));
-    }
-  }
-
   // ---- invite codes (one-time signup, admin tier) ----
   async function mintInvite() {
     try {
@@ -234,7 +238,10 @@ export default function AdminConsole() {
       setInvites((await api.invites()).invites);
     } catch (e: any) {
       if (e.auth) { location.href = "/"; return; }
-      const msg = /409/.test(String(e.message)) ? "already used — the audit row is kept" : e.message || String(e);
+      // Used codes are DISCARDED on claim (docs/auth-redesign-plan.md §5.3) —
+      // the row is gone, so an already-used code 404s. Expired codes are
+      // purged by the listing (self-cleaning panel).
+      const msg = /404/.test(String(e.message)) ? "code not found — used codes are discarded on use; expired ones are purged" : e.message || String(e);
       setErr((x) => ({ ...x, invites: msg }));
     }
   }
@@ -270,8 +277,12 @@ export default function AdminConsole() {
     if (detailsBusy[userId]) return;
     setDetailsBusy((m) => ({ ...m, [userId]: true }));
     try {
-      const [s, c] = await Promise.all([api.adminUserSettings(userId), api.adminUserCredentials(userId)]);
-      setDetails((m) => ({ ...m, [userId]: { settings: s.settings, credentials: c.credentials } }));
+      const [s, c, rv] = await Promise.all([
+        api.adminUserSettings(userId),
+        api.adminUserCredentials(userId),
+        api.adminTokenRevocations(userId),
+      ]);
+      setDetails((m) => ({ ...m, [userId]: { settings: s.settings, credentials: c.credentials, revocations: rv.revocations } }));
       clearErr("users");
     } catch (e: any) {
       if (e.auth) { location.href = "/"; return; }
@@ -286,22 +297,11 @@ export default function AdminConsole() {
     try {
       await api.revokeAdminUserCredential(userId, agentId);
       const [s, c] = await Promise.all([api.adminUserSettings(userId), api.adminUserCredentials(userId)]);
-      setDetails((m) => ({ ...m, [userId]: { settings: s.settings, credentials: c.credentials } }));
+      setDetails((m) => ({ ...m, [userId]: { settings: s.settings, credentials: c.credentials, revocations: m[userId]?.revocations ?? [] } }));
     } catch (e: any) {
       if (e.auth) { location.href = "/"; return; }
       const msg = /403/.test(String(e.message)) ? "not this workspace's agent — or none is active" : e.message || String(e);
       setErr((x) => ({ ...x, users: msg }));
-    }
-  }
-
-  async function revokeToken(id: string) {
-    try {
-      await api.revokeToken(id);
-      setTokens((await api.tokens()).tokens);
-    } catch (e: any) {
-      if (e.auth) { location.href = "/"; return; }
-      const msg = /409/.test(String(e.message)) ? "this is your last valid credential — issue a replacement first" : e.message || String(e);
-      setErr((x) => ({ ...x, tokens: msg }));
     }
   }
 
@@ -368,11 +368,11 @@ export default function AdminConsole() {
           {navLabel("you · user-level")}
           {navItem("#board", "▦", "Board & display")}
           {navItem("#digest-pref", "✳", "Digest preference")}
-          {navItem("#tokens", "⚿", "Your tokens", String(tokens.length))}
 
           {navLabel("deployment · admin")}
           {navItem("#invites", "✉", "Invite codes", isAdmin ? String(invites.length) : undefined)}
           {navItem("#users", "⚇", "Users", isAdmin ? String(users.length) : undefined)}
+          {navItem("#skill-rules", "§", "Skill rules")}
           {navItem("#access", "⚿", "Access & signup")}
           {navItem("#models", "✦", "Models & digests")}
           {navItem("#sessions-behavior", "⏱", "Session behavior")}
@@ -417,7 +417,8 @@ export default function AdminConsole() {
             err={err}
           />
 
-          <TokensPanel tokens={tokens} newToken={newToken} onIssue={issueToken} onRevoke={revokeToken} error={err.tokens} />
+          {/* MCP tokens live in the top-right "MCP" button (UserCluster → MCPPanel,
+              docs/auth-redesign-plan.md §5.5) — the old panel is gone. */}
 
           {/* ═══════ Deployment — admin-level settings ═══════ */}
           <hr className="mb-5 border-zinc-800" />
@@ -439,6 +440,21 @@ export default function AdminConsole() {
               onRevokeCred={revokeCred}
             />
           )}
+
+          {/* Skill rules — the server-served protocol MD (docs/skill-serving-plan.md):
+              its own area under admin; readable by all, writes admin tier. */}
+          <SkillRulesPanel
+            isAdmin={isAdmin}
+            rule={skillRule}
+            setRule={setSkillRule}
+            err={err}
+            setErr={setErr}
+          />
+
+          {/* Reporting template (custom MD) — the phase-4 stub (decision 5:
+              wired, disabled): its own area, shared with the skill-sets section. */}
+          <ReportingTemplatePanel isAdmin={isAdmin} />
+
           <DeploymentSettingsPanel admBy={admBy} isAdmin={isAdmin} putAdmin={putAdmin} setAdmRows={setAdmRows} err={err} />
 
           <hr className="mb-4 border-zinc-800" />

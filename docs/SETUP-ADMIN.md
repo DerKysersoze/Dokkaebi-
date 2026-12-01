@@ -167,14 +167,15 @@ python scripts/smoke.py    # starts the gateway in-process on a temp DB and runs
 On first boot the server guarantees a working bootstrap workspace:
 
 - **username `admin` · password `admin`** — marked **administrator**, with a forced
-  password change until the first change. The auto-issued token is purged so the
-  one-live-token rule can't lock you out of your first login.
+  password change until the first change. No token is issued before that change,
+  so the bootstrap step can never lock you out of your first login.
 
 1. Open `http://localhost:3000` → sign in with `admin` / `admin`.
 2. You're **forced to set a new password** — do it now (it's a real account from
    then on; the bootstrap step never touches an existing `admin` account).
 3. You now have the **admin console** (top-right **⚙ admin**): invite codes,
-   users, tokens, deployment settings, connections.
+   users, MCP tokens, skill rules, reporting template, deployment settings,
+   connections.
 
 > Dev shortcut (bypasses the invite flow entirely):
 > `python scripts/seed.py <username> [--admin]` — creates a user and prints a
@@ -266,21 +267,42 @@ curl -X POST http://localhost:8100/api/v1/oauth/token \
 | Panel | What it does |
 |---|---|
 | **Overview** | db backend, workspace counts, worker queue (pending/failed), API version |
-| **Users** | all workspaces: reset passwords (OTP + kill-tokens), view-as, per-user settings & credential metadata, credential revoke |
-| **Tokens & auth** | live user/agent tokens (who each was issued to), **Token TTL** (default **1 h**), **`+ new token`** rotation (old key dies), revoke |
+| **Status · Connections** | every MCP client handshake in one place (client, times, call counts, first job) + per-session call logs |
+| **You** | user-level rows: board & display (which surface opens), digest preference |
 | **Invite codes** | mint / list / revoke (see §8) |
+| **Users** | all workspaces: reset passwords (OTP + kill-tokens), view-as, per-user settings & credential metadata, credential revoke |
+| **MCP tokens** | top-right **MCP** button — generate, reveal once, revoke the MCP-surface tokens clients authenticate with |
+| **Skill rules** | the protocol MD every connecting client follows — served by the server, versioned history, editable here |
+| **Reporting template** | custom MD for the AI-summary report — wired; the editor ships in a later phase |
 | **Deployment settings** | runtime overrides of the `DOKKAEBI_*` defaults (digest chain, TTLs, …) — saved overrides win for new work; env stays the source of defaults (12-factor) |
-| **Connections** | MCP sessions (client, times, call counts, first job) + call logs |
 
-![Admin console — status, tokens, invite codes, users, deployment settings on one scroll](screenshots/admin.png)
+![Admin console — overview and connections on one scroll](screenshots/admin.png)
 
-*The admin console (`/admin`) — everything on one scroll: status, your own
-tokens (**+ new token** rotation, TTL), **invite codes** (mint / list / revoke),
-user administration (reset, view-as, credential oversight), and deployment
-settings overrides.*
+*The admin console (`/admin`) — everything on one scroll: status, connections,
+invite codes, user administration, skill rules, reporting template, and
+deployment settings. MCP tokens live in the top-right **MCP** button.*
+
+![Admin console — Users section](screenshots/admin-users.png)
+
+**Users** — reset passwords, view a workspace read-only, inspect per-user
+settings & credentials, revoke.
+
+![Admin console — Skill rules section](screenshots/admin-skill.png)
+
+**Skill rules** — the served protocol MD, with revision history.
+
+![Admin console — Reporting template section](screenshots/admin-template.png)
+
+**Reporting template** — custom MD for AI-summary reports.
+
+![MCP tokens panel — generate, reveal once, revoke](screenshots/admin-mcp.png)
+
+**MCP tokens** (top-right **MCP** button) — generate, reveal once, revoke.
 
 Plus, outside the console: **SQL browser** at `/sql` — admin-gated, read-only
 table browser + SELECT console.
+
+![SQL browser — table browser and SELECT console](screenshots/sql.png)
 
 ---
 
@@ -291,9 +313,10 @@ table browser + SELECT console.
 - **Never commit secrets.** `.gitignore` already excludes `.env`, `mcp-host.env`,
   `*.db`, `*.log`, token caches. The `dok.cmd` launcher deliberately hardcodes no
   token.
-- **Tokens**: one live user token per workspace (`409` on duplicate login), TTL
-  default 1 h (configurable in Tokens & auth), expiry enforced at auth time
-  (`401`); the worker purges expired rows as cleanup, not as the security boundary.
+- **Tokens**: session tokens **coexist** — signing in again never kills an
+  existing session and never 409s; expiry is enforced at auth time (`401`), MCP
+  tokens can be revoked from the console, and the worker purges expired rows as
+  cleanup, not as the security boundary.
 - **Passwords**: scrypt-hashed. **Invite codes & agent secrets**: sha256-only,
   shown exactly once.
 - **Uniform 401s** on login/mint — no username/secret enumeration.
@@ -369,8 +392,7 @@ their `base_url` at the dokkaebi port. See [gateway-proxy.md](gateway-proxy.md).
 
 | Symptom | Cause → fix |
 |---|---|
-| **409 on login / sign-in** | a live token exists for that user (one-live-token rule) → use the stored raw key, or **`+ new token`** (rotation) in Tokens & auth. |
-| **401 at login** | wrong password / no password (legacy token-only account — authenticate with the token) / expired token. |
+| **401 at login** | wrong password / no password (legacy token-only account — authenticate with the token) / expired or revoked token. |
 | **403 "password change required"** | forced change not done yet → set a new password on the login screen. |
 | **403 on a REST call with an agent token** | by design — agent tokens are MCP-surface only; use a user token on REST. |
 | **500 from an old-looking endpoint** | a stale gateway from before a feature shipped still owns :8100 → restart `python -m server`. |
@@ -399,6 +421,4 @@ alembic chain under [`migrations/`](../migrations/) is the formal record.
 ## More reading
 
 - [SETUP-ENDUSER.md](SETUP-ENDUSER.md) — skill install, desktop apps, bubbles & swarms
-- [ARCHITECTURE.md](ARCHITECTURE.md) · [CONTEXT_MD_SPEC.md](CONTEXT_MD_SPEC.md) · [PLAN.md](../PLAN.md)
-- [invite-codes README](mockups/invite-codes/README.md) · [admin-users README](mockups/admin-users/README.md) · [admin-area README](mockups/admin-area/README.md)
-- [sql-browser.md](sql-browser.md) · [gateway-proxy.md](gateway-proxy.md) · [MCP_guardrails-plan.md](MCP_guardrails-plan.md)
+- [README.md](../README.md) — the agent contract (MCP tools)

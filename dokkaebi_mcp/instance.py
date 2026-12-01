@@ -11,7 +11,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer  # mcp SDK 2.x (FastMCP was renamed)
 
 from core.config import settings
-from core.db import Base, engine
+from core.db import Base, engine, ensure_jobs_surface
 
 from .auth import DokkaebITokenVerifier
 from .tracker import tracker
@@ -19,17 +19,26 @@ from .tracker import tracker
 # Ensure the schema exists even when the MCP server starts before the API
 # (e.g. a fresh checkout where nothing has run create_all yet).
 Base.metadata.create_all(engine)
+# The jobs.surface flag (docs/reporting-area-plan.md §3): create_all never
+# ALTERs an existing table — apply the idempotent ADD COLUMN here too, so the
+# MCP process is safe even if the API server hasn't restarted yet.
+ensure_jobs_surface()
 
+# Tier-1 bootstrap (docs/skill-serving-plan.md): kept SHORT and always in
+# context; the FULL protocol lives in the MD and is served on demand (tier 2:
+# resource dokkaebi://skill.md; tier 3: tool get_skill_md — same source,
+# DB-first with the repo file as seed). Only this string is frozen at process
+# start; the MD is read per call, so admin edits are live without a restart.
 INSTRUCTIONS = (
-    "You are connected to DOKKAEBI, an observability server for agent work. "
-    "This connection and every tool call you make are recorded automatically, so "
-    "keep the record useful: log your work as you go. Call agent_register once, "
-    "job_create at the start of a unit of work, job_log while you work (progress, "
-    "decision, tool_call, artifact, error, note), job_message to mirror the "
-    "conversation (the user's prompt when work starts; a short assistant line when "
-    "you finish or change direction), job_status for progress/tokens/cost, "
-    "job_handoff before your context runs out, and job_complete or job_fail when "
-    "the work ends."
+    "You are connected to DOKKAEBI, an observability server for agent work — every "
+    "connection and tool call is recorded. Before your first job call, fetch the "
+    "full protocol: call get_skill_md() or read resource dokkaebi://skill.md. Core "
+    "loop: agent_register once, job_create at the start of a unit of work, "
+    "job_log while you work, job_message to mirror the conversation, "
+    "job_handoff before context runs out, then job_complete or job_fail. Carry "
+    "the session unique ID (XXXXX#XXXXXXXXXX) in "
+    "tags/meta. The server enforces the protocol's Compliance contract — a "
+    "rejection includes a corrective hint; fix the call and resend."
 )
 
 

@@ -1471,8 +1471,12 @@ export function SwarmView() {
           <div className={`flex min-h-[52px] items-center justify-between gap-2 border-b border-zinc-800 px-3 ${trayOpen ? "" : "flex-col"}`}>
             {trayOpen && (
               <div className="min-w-0">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Unsorted · {trayJobs.length}</div>
-                <div className="truncate text-[10px] text-zinc-600">drag onto a circle to file · onto ⇌ to bucket</div>
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                  Unsorted · {trayJobs.length}
+                </div>
+                <div className="truncate text-[10px] text-zinc-600">
+                  drag jobs onto a circle to file
+                </div>
               </div>
             )}
             <button
@@ -1488,7 +1492,9 @@ export function SwarmView() {
               {trayJobs.map((j) => (
                 <JobCard key={j.id} j={j} from="__tray__" dim={jobDim} />
               ))}
-              {!trayJobs.length && <div className="text-[10.5px] text-zinc-600">nothing unsorted — every job is filed or bucketed.</div>}
+              {!trayJobs.length && (
+                <div className="text-[10.5px] text-zinc-600">nothing unsorted — every job is filed or bucketed.</div>
+              )}
             </div>
           )}
         </aside>

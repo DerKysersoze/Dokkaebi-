@@ -10,14 +10,18 @@ Full flow through the REAL HTTP API (TestClient → routers → service → SQLi
   1 · password reset (one-time OTP)
     → non-admin mint 403 · mint shows raw OTP once (RST-XXXX-XXXX, 30 min)
     → wrong code 401 · used code 400 · expired code 400 · unknown user 404
-    → kill_live_tokens=ON  → old token dies, fresh login with new password works
-    → kill_live_tokens=OFF → old token survives, next password login 409s
+    → kill_live_tokens=ON  → live tokens (session + mcp) die, fresh login works
+    → kill_live_tokens=OFF → live tokens survive; a fresh password login
+                            coexists alongside them (no 409 rule, plan §4.5)
     → legacy token-only account gets its FIRST password
   2 · view-as (read-only)
     → non-admin mint 403 · self mint 400
     → me: scoped to target, viewing_as.viewer_username = the admin
     → reads OK (agents list scoped to target) · every write 403 "read-only"
-    → target's next fresh login purges live view-as tokens (401 after)
+      EXCEPT the single carve-out (plan §4.4): revoking a token of the
+      workspace being viewed (reason required, audited, via_view_as=True)
+    → target's fresh login NO LONGER purges view-as tokens (plan §5.6);
+      the view-as token ends on its own 2 h TTL
   3 · settings / credentials
     → admin reads target's settings (values + source; no secrets in the view)
     → admin lists credentials (metadata; secret string never present)
@@ -88,14 +92,21 @@ def _ah(tok):
 
 
 def _force_expire_otp(client, user_id: str) -> None:
+    """Backdate ALL pending (unused) OTP rows for the user. Backdating "the
+    newest" by `created_at` is a flake: `created_at` is a server default of
+    second precision (models.py func.now()), so two mints in the same wall-clock
+    second tie and the ordering is arbitrary — the helper could then expire a
+    USED row and leave the test's fresh one live (test failed ~2 of 3 full runs
+    on 2026-11-28)."""
     with SessionLocal() as db:
-        row = db.scalars(
-            select(m.PasswordResetOtp)
-            .where(m.PasswordResetOtp.user_id == user_id)
-            .order_by(m.PasswordResetOtp.created_at.desc())
-        ).first()
-        assert row is not None, "expected a pending OTP row"
-        row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        rows = db.scalars(
+            select(m.PasswordResetOtp).where(
+                m.PasswordResetOtp.user_id == user_id, m.PasswordResetOtp.used_at.is_(None)
+            )
+        ).all()
+        assert rows, "expected a pending OTP row"
+        for row in rows:
+            row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
         db.commit()
 
 
@@ -178,9 +189,11 @@ def test_reset_otp_unknown_user(client):
 
 
 def test_reset_keeps_token_when_kill_off(client):
-    """kill_live_tokens=OFF: the user's token SURVIVES the reset — proof of the
-    toggle. Consequence: the one-live-token rule then 409s their next password
-    login until that token dies (asserted)."""
+    """kill_live_tokens=OFF: the user's live tokens SURVIVE the reset — the
+    toggle's only effect is that security invalidation (plan §4.5). Under the
+    2026-11-29 model tokens COEXIST, so a fresh password login works right
+    alongside the surviving token (no 409 rule). kill_live_tokens=ON is the
+    explicit kill: the live tokens die (asserted)."""
     s = _ctx(client)
     r = client.post(f"/api/v1/admin/users/{s['tgt_uid']}/password-reset", headers=_ah(s["admin_tok"]), json={"kill_live_tokens": False})
     assert r.status_code == 201, r.text
@@ -193,15 +206,19 @@ def test_reset_keeps_token_when_kill_off(client):
     r = client.get("/api/v1/users/me", headers=_ah(s["tgt_tok"]))
     assert r.status_code == 200, r.text
 
-    # …so the one-live-token rule 409s a fresh password login right now
+    # …and a fresh password login ALSO works — tokens coexist (no 409 rule)
+    old_tok = s["tgt_tok"]
     r = client.post("/api/v1/login", json={"username": s["tgt_name"], "password": PW2})
-    assert r.status_code == 409, r.text
+    assert r.status_code == 200, r.text
+    s["tgt_tok"] = r.json()["token"]
+    assert client.get("/api/v1/users/me", headers=_ah(old_tok)).status_code == 200  # old token still live
 
-    # …but once the live token is gone (admin reset with kill ON), login works
+    # …whereas kill ON is the explicit security kill: the live tokens die
     r = client.post(f"/api/v1/admin/users/{s['tgt_uid']}/password-reset", headers=_ah(s["admin_tok"]), json={"kill_live_tokens": True})
     assert r.status_code == 201, r.text
     r = client.post("/api/v1/reset-password", json={"username": s["tgt_name"], "otp": r.json()["otp"], "new_password": PW3})
     assert r.status_code == 200, r.text
+    assert client.get("/api/v1/users/me", headers=_ah(s["tgt_tok"])).status_code == 401  # killed
     r = client.post("/api/v1/login", json={"username": s["tgt_name"], "password": PW3})
     assert r.status_code == 200, r.text
     _st["tgt_tok"] = r.json()["token"]
@@ -269,39 +286,62 @@ def test_viewas_readonly_and_scoped(client):
     assert tgt_agent["name"] in names      # the target's agent is visible
     assert adm_agent["name"] not in names  # the admin's own agent is NOT
 
-    # every mutation shape 403s with the read-only message
+    # every mutation shape 403s with the read-only message — EXCEPT the single
+    # carve-out below (plan §4.4; the deps.py whitelist is exact-route)
     for method, path, body in [
         ("POST", "/api/v1/agents", {"name": _uniq("x"), "provider": "custom"}),
         ("PUT", "/api/v1/settings", {"sessions_strip_limit": 2}),
-        ("DELETE", f"/api/v1/tokens/{client.get('/api/v1/tokens', headers=H).json()['tokens'][0]['id']}", None),
         ("POST", f"/api/v1/admin/users/{s['tgt_uid']}/password-reset", {"kill_live_tokens": False}),
+        ("DELETE", "/api/v1/mcp-tokens/00000000-0000-0000-0000-000000000000", None),  # self-revoke is NOT the carve-out
     ]:
         r = client.request(method, path, headers=H, json=body if method in ("POST", "PUT") else None)
         assert r.status_code == 403, f"{method} {path} → {r.status_code}: {r.text}"
         assert "read-only" in r.json()["detail"], r.text
 
-
-def test_viewas_purged_on_target_fresh_login(client):
-    """A live view-as session dies when the target's tokens are purged (kill-on
-    reset) and they log in fresh — the row is under the target's user_id."""
-    s = _ctx(client)
-    # 1 · kill the target's live token (reset with kill ON)
-    r = client.post(f"/api/v1/admin/users/{s['tgt_uid']}/password-reset", headers=_ah(s["admin_tok"]), json={"kill_live_tokens": True})
-    assert r.status_code == 201, r.text
-    r = client.post("/api/v1/reset-password", json={"username": s["tgt_name"], "otp": r.json()["otp"], "new_password": "View-Pw-444!"})
+    # the carve-out: view-as CAN revoke a token of the workspace being viewed
+    # (reason required; the audit row is attributed to the minting admin)
+    tgt_mcp = client.post("/api/v1/mcp-tokens", headers=_ah(s["tgt_tok"])).json()["token"]
+    from core.common import hash_key
+    with SessionLocal() as db:
+        mcp_row = db.scalar(select(m.Token).where(m.Token.key_hash == hash_key(tgt_mcp)))
+        mcp_row_id = mcp_row.id
+    r = client.request(
+        "DELETE",
+        f"/api/v1/admin/users/{s['tgt_uid']}/tokens/{mcp_row_id}",
+        headers=H,
+        json={"reason": "suspected leak (view-as carve-out test)"},
+    )
     assert r.status_code == 200, r.text
-    # 2 · mint a view-as token
+    body = r.json()
+    assert body["via_view_as"] is True
+    assert body["reason"] == "suspected leak (view-as carve-out test)"
+    # the target's token is dead, and the audit row is visible
+    rows = client.get("/api/v1/mcp-tokens", headers=_ah(s["tgt_tok"])).json()["tokens"]
+    assert all(x["id"] != mcp_row_id for x in rows)
+    audit = client.get(f"/api/v1/admin/users/{s['tgt_uid']}/token-revocations", headers=H).json()["revocations"]
+    assert audit[0]["via_view_as"] is True and "suspected leak" in audit[0]["reason"]
+    assert audit[0]["revoked_by_username"] == s["admin_name"]
+
+
+def test_viewas_survives_target_fresh_login(client):
+    """The target's fresh login NO LONGER purges tokens (plan §5.6 — the
+    login-purge path is gone with the one-live-token rule), so a live view-as
+    session SURVIVES it. The view-as token ends on its own 2 h TTL instead —
+    a non-expiring view-as would be a standing privilege-escalation artifact
+    (plan §7.3), which is why the TTL is kept."""
+    s = _ctx(client)
+    # 1 · mint a view-as token
     r = client.post(f"/api/v1/admin/users/{s['tgt_uid']}/view-as", headers=_ah(s["admin_tok"]))
     assert r.status_code == 201, r.text
     va = r.json()["token"]
     assert client.get("/api/v1/users/me", headers=_ah(va)).status_code == 200
-    # 3 · target logs in fresh → their purge deletes the view-as row
-    r = client.post("/api/v1/login", json={"username": s["tgt_name"], "password": "View-Pw-444!"})
+    # 2 · target logs in fresh — under the 2026-11-29 model this purges NOTHING
+    r = client.post("/api/v1/login", json={"username": s["tgt_name"], "password": PW3})
     assert r.status_code == 200, r.text
     _st["tgt_tok"] = r.json()["token"]
-    # 4 · the view-as token is dead now
+    # 3 · the view-as token is STILL alive (it dies only on its 2 h TTL)
     r = client.get("/api/v1/users/me", headers=_ah(va))
-    assert r.status_code == 401, r.text
+    assert r.status_code == 200, r.text
 
 
 # ---- 3 · settings / credentials ----

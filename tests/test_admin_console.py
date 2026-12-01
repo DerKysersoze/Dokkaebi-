@@ -1,6 +1,12 @@
 # Admin console (docs/mockups/admin-area/README.md) — P0 + P1:
 #   Connections live in /admin (sessions leave the rail), hide is soft,
-#   two-tier settings (You vs Deployment, 403-gated writes), token hygiene.
+#   two-tier settings (You vs Deployment, 403-gated writes).
+#
+# Tokens (2026-11-29, docs/auth-redesign-plan.md): the old /api/v1/tokens
+# surface is DELETED outright (404, no aliases — Q6); MCP tokens live on
+# /api/v1/mcp-tokens (non-expiring, coexisting, no self-lockout) and are
+# MCP-surface-only (REST 403 — Q5 hardening). The TTL settings are gone;
+# password_policy is the new deployment row.
 
 import os
 
@@ -203,35 +209,48 @@ def test_admin_settings_read_open_write_gated(client, h):
         _clear_deployment(["reaper_idle_seconds"])
 
 
-# ---------------------------------------------------------------- tokens
+# ---------------------------------------------------------------- tokens (2026-11-29 model)
 
-def test_tokens_list_issue_and_self_lockout_guard(client, h):
-    old_id = None
-    for row in client.get("/api/v1/tokens", headers=h).json()["tokens"]:
-        if row["last_used_at"]:  # the login token — used above, so it must be stamped
-            old_id = row["id"]
-    assert old_id is not None
+def test_mcp_tokens_surface_and_old_routes_gone(client, h):
+    """Plan §4.3/§5.6 (Q5/Q6): the old /api/v1/tokens routes are GONE outright
+    (404 — no aliases); MCP tokens issue/list/revoke with NO self-lockout;
+    an mcp token is MCP-surface-only (REST 403); the TTL settings are removed
+    and password_policy is the new deployment row."""
+    # old surface: deleted outright (Q6)
+    assert client.get("/api/v1/tokens", headers=h).status_code == 404
+    assert client.post("/api/v1/tokens", headers=h).status_code == 404
+    assert client.request("DELETE", "/api/v1/tokens/some-id", headers=h).status_code == 404
 
-    # last valid credential can't be revoked …
-    r = client.delete(f"/api/v1/tokens/{old_id}", headers=h)
-    assert r.status_code == 409, r.text
-
-    # … and a second live token can't be issued (one live token per workspace) …
-    # — the issue button ROTATES instead (raw key shown once). From here on we act
-    # AS the new token, exactly like an operator rotating credentials in production.
-    r = client.post("/api/v1/tokens", headers=h)
+    # mcp tokens: issue — raw key shown exactly once, then un-retrievable
+    r = client.post("/api/v1/mcp-tokens", headers=h)
     assert r.status_code == 201, r.text
     raw = r.json()["token"]
     assert raw.startswith("dkb_")
-    h_new = {"X-Dokkaebi-Token": raw}
 
-    rows = client.get("/api/v1/tokens", headers=h_new).json()["tokens"]  # rotation: one row …
-    ids = [row["id"] for row in rows]
-    assert len(rows) == 1 and old_id not in ids  # … the old credential is gone
+    # list: metadata only — the raw material is never in the response
+    body = client.get("/api/v1/mcp-tokens", headers=h)
+    rows = body.json()["tokens"]
+    assert len(rows) == 1
+    assert rows[0]["id"] and rows[0]["created_at"]
+    assert raw not in body.text
 
-    # … and the survivor is the only credential — the guard fires again (auth first).
-    r = client.delete(f"/api/v1/tokens/{rows[0]['id']}", headers=h_new)
-    assert r.status_code == 409, r.text
+    # surface hardening (Q5): the mcp token is refused on REST
+    r = client.get("/api/v1/users/me", headers={"X-Dokkaebi-Token": raw})
+    assert r.status_code == 403, r.text
+    assert "MCP surface only" in r.json()["detail"]
+
+    # revoke the ONLY mcp token — no self-lockout 409 (the rule is gone, plan §7)
+    r = client.request("DELETE", f"/api/v1/mcp-tokens/{rows[0]['id']}", headers=h)
+    assert r.status_code == 200, r.text
+    assert client.get("/api/v1/mcp-tokens", headers=h).json()["tokens"] == []
+    # the session token is untouched — revoking an mcp row cascades nowhere
+    assert client.get("/api/v1/users/me", headers=h).status_code == 200
+
+    # settings: the TTL rows are gone; password_policy is present (default min 8, Q2)
+    by_key = {row["key"]: row for row in client.get("/api/v1/admin/settings", headers=h).json()["settings"]}
+    assert "token_ttl_seconds" not in by_key
+    assert "tokens_never_expire" not in by_key
+    assert by_key["password_policy"]["value"]["min_length"] == 8
 
 
 # ---------------------------------------------------------------- digest chain (unit)

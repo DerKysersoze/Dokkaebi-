@@ -121,13 +121,16 @@ def test_login_reissue(client, h):
     r = client.post("/api/v1/users", json={"username": "reissuer"})
     assert r.status_code == 201
     first = r.json()["token"]
-    # one live token per workspace: while a valid one exists, login 409s instead of
-    # minting another (the 2026-11-28 token model — tokens were piling up 71-deep
-    # because every login reissued and nothing ever expired).
+    # 2026-11-29 model (docs/auth-redesign-plan.md §4.2): login simply issues a
+    # fresh session token — no 409 (the one-live-token rule is gone), and the
+    # existing token keeps working untouched (tokens coexist; revocation — not
+    # expiry — is the management unit now).
     r = client.post("/api/v1/users", json={"username": "reissuer"})
-    assert r.status_code == 409, r.text
-    # the existing token keeps working untouched
+    assert r.status_code == 201, r.text
+    second = r.json()["token"]
+    assert second != first
     assert client.get("/api/v1/users/me", headers={"X-Dokkaebi-Token": first}).status_code == 200
+    assert client.get("/api/v1/users/me", headers={"X-Dokkaebi-Token": second}).status_code == 200
 
 
 def test_tools_endpoint_and_contract(client):

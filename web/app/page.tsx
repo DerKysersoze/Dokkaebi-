@@ -11,6 +11,7 @@ import { Login } from "../components/board/Login";
 import { ChatSessions } from "../components/board/ChatSessions";
 import { JobCard } from "../components/job/JobCard";
 import { SwarmView } from "../components/swarm/SwarmView";
+import { SwarmGridShell } from "../components/swarm/grid/SwarmGridShell";
 
 const FILTERS = [
   { id: "all", label: "all" },
@@ -33,8 +34,9 @@ export default function Board() {
   const [askRes, setAskRes] = useState<AskResult | null>(null);
   const [typeF, setTypeF] = useState(""); // workflow filter (P6)
   const [groupBy, setGroupBy] = useState("none"); // none | workflow
-  // view mode — swarm (default, experimental) ↔ board (docs/mockups/swarm-concepts)
-  // — lives in the shell (AppShell): it also hides the containers rail in swarm mode.
+  // surface — grid (default, the approved mockup-C board) | swarm (circles) | board
+  // — lives in the shell (AppShell): it also hides the containers rail in grid/swarm.
+  // Switching lives in Admin → Board & display (deployment decision 4, 2026-11-30).
   const [actErr, setActErr] = useState(""); // page-level errors (search/ask); data errors live in the shell
   // Board & display are USER-LEVEL settings (You → Admin console):
   // chat-session cards visibility/count, default status filter, workflow grouping.
@@ -138,13 +140,15 @@ export default function Board() {
             />
           </div>
           <div className="flex items-center gap-3 text-xs text-zinc-400">
-            {/* view mode toggle (top right, design answer #7) — swarm is the default surface */}
+            {/* view toggle (top right, next to live) — grid (the new surface) ↔ board
+                (user request 2026-11-30: restore the header toggle; the full
+                grid/swarm/board selector also stays in Admin → Board & display) */}
             <div className="flex overflow-hidden rounded-lg border border-zinc-800">
               <button
-                onClick={() => setView("swarm")}
-                className={`px-2.5 py-1 ${view === "swarm" ? "bg-zinc-100 font-medium text-zinc-950" : "text-zinc-400 hover:bg-zinc-900"}`}
+                onClick={() => setView("grid")}
+                className={`px-2.5 py-1 ${view === "grid" ? "bg-zinc-100 font-medium text-zinc-950" : "text-zinc-400 hover:bg-zinc-900"}`}
               >
-                swarm
+                grid
               </button>
               <button
                 onClick={() => setView("board")}
@@ -163,15 +167,13 @@ export default function Board() {
         </header>
   );
 
-  // Swarm surface is a full-height app (mock parity: the board fills the
+  // Swarm + grid surfaces are full-height apps (mock parity: the board fills the
   // viewport and the bottom controls — zoomctl/legend — stay above the fold).
   // The board keeps the padded, scrollable page.
-  return view === "swarm" ? (
+  return view === "swarm" || view === "grid" ? (
     <div className="flex h-screen w-full flex-col bg-zinc-950">
       {appHeader}
-      <div className="min-h-0 flex-1">
-        <SwarmView />
-      </div>
+      <div className="min-h-0 flex-1">{view === "grid" ? <SwarmGridShell /> : <SwarmView />}</div>
     </div>
   ) : (
     <main className="w-full px-4 pb-16">

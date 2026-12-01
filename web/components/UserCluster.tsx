@@ -2,13 +2,18 @@
 
 /**
  * Shared header user cluster (docs/mockups/admin-area/README.md, decision 1):
- * username · admin chip · ⚙ admin console entry · log off — the same on every
- * page, with the Admin link sitting BEFORE "log off" as requested.
+ * username · admin chip · ⚙ admin console entry · MCP · log off — the same on
+ * every page. The MCP button (docs/auth-redesign-plan.md §5.5, requirement 4)
+ * sits between the admin links and "log off" and opens the MCP tokens modal
+ * (generate / reveal / revoke — plus the view-as on-behalf mode).
  */
 import Link from "next/link";
+import { useState } from "react";
 import { setToken, Me } from "../lib/api";
+import { MCPPanel } from "./admin/MCPPanel";
 
 export function UserCluster({ me }: { me: Me | null }) {
+  const [mcpOpen, setMcpOpen] = useState(false);
   return (
     <span className="flex items-center gap-3 text-xs text-zinc-400">
       <span>{me?.username || "…"}</span>
@@ -21,8 +26,15 @@ export function UserCluster({ me }: { me: Me | null }) {
         </span>
       )}
       <Link
+        href="/reporting"
+        title="Reporting area — per-project AI-summary reports, delegated to your MCP agent (docs/reporting-area-plan.md)"
+        className="rounded-md border border-zinc-700 px-2 py-1 text-zinc-400 transition-colors hover:border-zinc-500 hover:text-zinc-200"
+      >
+        📊 reporting
+      </Link>
+      <Link
         href="/admin"
-        title="Admin console — connections, status, settings, tokens"
+        title="Admin console — connections, status, settings"
         className="rounded-md border border-zinc-700 px-2 py-1 text-zinc-400 transition-colors hover:border-zinc-500 hover:text-zinc-200"
       >
         ⚙ admin
@@ -37,12 +49,20 @@ export function UserCluster({ me }: { me: Me | null }) {
         </Link>
       )}
       <button
+        onClick={() => setMcpOpen(true)}
+        title="MCP tokens — generate, reveal once, revoke (MCP clients authenticate with these)"
+        className="rounded-md border border-zinc-700 px-2 py-1 text-zinc-400 transition-colors hover:border-zinc-500 hover:text-zinc-200"
+      >
+        MCP
+      </button>
+      <button
         onClick={() => setToken(null)}
         title="Log off this browser"
         className="rounded-md border border-zinc-700 px-2 py-1 text-zinc-400 transition-colors hover:border-zinc-500 hover:text-zinc-200"
       >
         log off
       </button>
+      {mcpOpen && <MCPPanel me={me} onClose={() => setMcpOpen(false)} />}
     </span>
   );
 }

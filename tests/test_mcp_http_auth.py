@@ -81,8 +81,24 @@ def test_initialize_with_invalid_token_is_401():
     assert r.status_code == 401
 
 
+def test_session_token_is_refused_on_the_mcp_surface(client, token):
+    """Q5 hardening (plan §8.1): a dashboard SESSION token is REST-only —
+    the MCP surface 401s it (a leaked dashboard session can no longer act
+    as an MCP client)."""
+    with TestClient(_app()) as tc:
+        r = tc.post(
+            "/mcp",
+            json=INIT_BODY,
+            headers={"Accept": RAW_HEADERS["Accept"], "Authorization": f"Bearer {token}"},
+        )
+    assert r.status_code == 401, r.text
+
+
 def test_authenticated_session_is_attributed_at_initialize(client, token):
-    uid = _uid(token)
+    """Bearer auth with an MCP token (the MCP-surface credential, plan §3):
+    attribution at `initialize` + a tool call running as the request's user."""
+    mcp_tok = client.post("/api/v1/mcp-tokens", headers={"X-Dokkaebi-Token": token}).json()["token"]
+    uid = _uid(mcp_tok)
     stamp = int(time.time() * 1000)
     agent_name = f"http-auth-agent-{stamp}"
     client_name = f"http-auth-client-{stamp}"
@@ -92,7 +108,7 @@ def test_authenticated_session_is_attributed_at_initialize(client, token):
         async with app.router.lifespan_context(app):
             transport = httpx2.ASGITransport(app=app)
             http = httpx2.AsyncClient(
-                transport=transport, base_url=BASE, headers={"Authorization": f"Bearer {token}"}
+                transport=transport, base_url=BASE, headers={"Authorization": f"Bearer {mcp_tok}"}
             )
             async with streamable_http_client(f"{BASE}/mcp", http_client=http) as (read_stream, write_stream):
                 session = ClientSession(read_stream, write_stream, client_info=Implementation(name=client_name, version="0"))
@@ -123,8 +139,11 @@ def test_authenticated_session_is_attributed_at_initialize(client, token):
 
 
 def test_session_owned_by_its_principal(client):
+    # MCP-surface credentials (Q5): each owner mints an mcp token for the bearer
     ta = client.post("/api/v1/users", json={"username": f"owner-a-{int(time.time() * 1000)}"}).json()["token"]
+    ta = client.post("/api/v1/mcp-tokens", headers={"X-Dokkaebi-Token": ta}).json()["token"]
     tb = client.post("/api/v1/users", json={"username": f"owner-b-{int(time.time() * 1000)}"}).json()["token"]
+    tb = client.post("/api/v1/mcp-tokens", headers={"X-Dokkaebi-Token": tb}).json()["token"]
 
     async def flow():
         app = _app()

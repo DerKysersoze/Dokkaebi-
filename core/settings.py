@@ -87,6 +87,33 @@ def _digest_pref(v: Any) -> str:
     return v
 
 
+# ---------------------------------------------------------------- password policy
+# Admin-settable (2026-11-29, docs/auth-redesign-plan.md §5.4). Default
+# (Q2 confirmed): min length 8, NO character-class requirements.
+
+DEFAULT_PASSWORD_POLICY: dict = {
+    "min_length": 8,
+    "require_upper": False,
+    "require_digit": False,
+    "require_symbol": False,
+}
+
+
+def _password_policy(v: Any) -> dict:
+    """Validator for the `password_policy` admin setting. Partial objects are
+    accepted — omitted keys fall back to the defaults. Enforced at password
+    SET time (core/invites.check_password_policy), never retroactively."""
+    if not isinstance(v, dict):
+        raise ServiceError(400, "expected an object {min_length, require_upper, require_digit, require_symbol}")
+    out = dict(DEFAULT_PASSWORD_POLICY)
+    if "min_length" in v:
+        out["min_length"] = _int(8, 64)(v["min_length"])
+    for key in ("require_upper", "require_digit", "require_symbol"):
+        if key in v:
+            out[key] = _bool(v[key])
+    return out
+
+
 def _chain(v: Any) -> str:
     """Deployment digest fallback chain — 'provider:model,provider:model,…'."""
     if not isinstance(v, str):
@@ -119,8 +146,12 @@ ADMIN_KEYS: list[tuple[str, Any, Any]] = [
     ("session_split_gap_seconds", _int(5, 7 * 86_400), settings.session_split_gap_seconds),
     ("reaper_idle_seconds", _int(30, 7 * 86_400), settings.reaper_idle_seconds),
     ("diff_inline_max", _int(1024, 100_000_000), settings.diff_inline_max),
-    ("token_ttl_seconds", _int(60, 30 * 86_400), settings.token_ttl_seconds),
-    ("tokens_never_expire", _bool, False),
+    # Password policy (2026-11-29, plan §5.4) — default min 8, no class
+    # requirements (Q2). The old `token_ttl_seconds` + `tokens_never_expire`
+    # rows were REMOVED with the rotation machinery (plan §5.6): session +
+    # mcp tokens no longer expire. The env DOKKAEBI_TOKEN_TTL_SECONDS remains
+    # solely as the Option B agent-token TTL default (core/config.py).
+    ("password_policy", _password_policy, dict(DEFAULT_PASSWORD_POLICY)),
 ]
 
 _USER_BY_KEY = {k: (validate, default) for k, validate, default in USER_KEYS}
@@ -141,7 +172,10 @@ def _get(db: Session, registry: dict[str, tuple[Any, Any]], key: str, user_id: s
     row = _row(db, key, user_id)
     if row is None:
         return default, "env"
-    value = validate(row["value"] if isinstance(row.value, dict) else row.value)  # JSON round-trip guard
+    # The `value` column is JSON (models.Setting): a dict for `password_policy`,
+    # a scalar otherwise — the column deserializes both, so validate it directly
+    # (no subscripting — `row["value"]` crashed the view on any dict row, 2026-11-29).
+    value = validate(row.value)
     return value, "saved"
 
 
@@ -238,27 +272,14 @@ def reaper_idle_seconds(db: Session) -> int:
         return int(settings.reaper_idle_seconds)
 
 
-def token_ttl_seconds(db: Session) -> int:
-    """Lifetime (s) for newly issued tokens — user tokens and agent tokens alike.
-    Resolved at MINT TIME (auth and the reaper enforce the stored `expires_at`,
-    so a saved change never invalidates already-issued tokens)."""
+def password_policy(db: Session) -> dict:
+    """Effective deployment password policy (saved override → default).
+    Read by core/invites.check_password_policy at decision time — a saved
+    change applies to the next password set without a restart."""
     try:
-        return int(admin_value(db, "token_ttl_seconds"))
+        return admin_value(db, "password_policy")
     except Exception:
-        return int(settings.token_ttl_seconds)
-
-
-def token_ttl(db: Session) -> int | None:
-    """TTL (s) for newly issued tokens — user and agent alike. None when the
-    `tokens_never_expire` admin setting is on: tokens are then minted with
-    `expires_at NULL` (immortal until rotated/revoked). Resolved at MINT TIME —
-    a saved change never invalidates already-issued tokens."""
-    try:
-        if bool(admin_value(db, "tokens_never_expire")):
-            return None
-    except Exception:
-        pass
-    return token_ttl_seconds(db)
+        return dict(DEFAULT_PASSWORD_POLICY)
 
 
 def digest_chain_entries(db: Session | None, user_id: str | None = None) -> list[tuple[str, str]]:

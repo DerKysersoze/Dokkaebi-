@@ -6,8 +6,17 @@ Token resolution (in priority order):
      DOKKAEBI_CLIENT_ID + DOKKAEBI_CLIENT_SECRET → a short-lived token is minted
      IN-PROCESS and re-minted when within 5 minutes of expiry — the long-lived
      secret never touches the wire, and a leaked token dies by itself (≤ TTL);
-  3. DOKKAEBI_TOKEN environment variable (stdio, user workspace token — legacy
-     path, still valid but TTL-bound like every user token).
+  3. DOKKAEBI_TOKEN environment variable (stdio: an MCP token minted from the
+     dashboard's MCP panel — docs/auth-redesign-plan.md §8.1; a dashboard
+     SESSION token is refused on the MCP surface, `_run_once`).
+
+Recovery (2026-11-28): a cached agent token can be deleted OUT from under us
+server-side — the owning user's dashboard login purges the user's token rows
+(core/auth_users._purge_user_tokens deletes user + agent rows alike), as can an
+admin token rotation or a password reset. The credential is the trust anchor
+(§6.2: the token is a projection of it), so `_run` treats a 401 on the agent
+path as "re-mint once and retry" — not as a dead host. A revoked/rotated
+credential still fails loudly at mint time with the actionable message.
 """
 
 import os
@@ -46,21 +55,44 @@ def _agent_token() -> str | None:
             f"[dokkaebi {e.status}] {e.message} — agent credential revoked or rotated; "
             "ask an admin to re-issue it (admin console → agent credentials)"
         ) from None
-    ttl = result["expires_in"]  # None = tokens_never_expire → cache forever (never re-mint)
-    _agent_mints[client_id] = (result["token"], float("inf") if ttl is None else time.time() + ttl)
+    ttl = result["expires_in"]  # always int (env default — core/credentials._ttl)
+    _agent_mints[client_id] = (result["token"], time.time() + ttl)
     return result["token"]
 
 
-def _token() -> str:
-    """Identity for this tool call — see module docstring for the priority order."""
-    token = _per_request_token() or _agent_token() or os.environ.get("DOKKAEBI_TOKEN", "")
+def _evict_agent_mint() -> None:
+    """Drop this host's cached mint so the next resolve re-mints from the credential.
+    Called when the server rejects the cached token (row deleted by a login purge,
+    token rotation, or a password reset) — the credential is the trust anchor,
+    so a fresh mint is the recovery path, not a host restart (§6.2)."""
+    client_id = os.environ.get("DOKKAEBI_CLIENT_ID", "")
+    if client_id:
+        _agent_mints.pop(client_id, None)
+
+
+def _resolve_token() -> tuple[str, bool]:
+    """Identity for this tool call → (token, came_from_agent_cache).
+    See the module docstring for the priority order. The flag lets `_run`
+    decide whether a 401 is recoverable by re-minting from the credential."""
+    token = _per_request_token()
+    if token:
+        return token, False
+    agent_token = _agent_token()
+    if agent_token:
+        return agent_token, True
+    token = os.environ.get("DOKKAEBI_TOKEN", "")
     if not token:
         raise ToolError(
-            "no dokkaebi token — stdio: set DOKKAEBI_TOKEN, or DOKKAEBI_CLIENT_ID + "
-            "DOKKAEBI_CLIENT_SECRET (agent credential); streamable-HTTP: send "
-            "'Authorization: Bearer <token>'"
+            "no dokkaebi token — stdio: set DOKKAEBI_TOKEN (an MCP token from "
+            "the dashboard's MCP panel), or DOKKAEBI_CLIENT_ID + DOKKAEBI_CLIENT_SECRET "
+            "(agent credential); streamable-HTTP: send 'Authorization: Bearer <token>'"
         )
-    return token
+    return token, False
+
+
+def _token() -> str:
+    """The token for this context (kept for tracker.py / re-exports)."""
+    return _resolve_token()[0]
 
 
 def _first_validation_error(e: ValidationError) -> str:
@@ -76,6 +108,36 @@ def _first_validation_error(e: ValidationError) -> str:
         return "invalid arguments"
 
 
+def _run_once(fn, token: str):
+    """One authenticate + call + commit. Only `authenticate`'s ServiceError escapes:
+    `_run` may retry it with a fresh mint. Failures of the tool body itself are
+    converted to ToolError here, exactly as before."""
+    with SessionLocal() as db:
+        try:
+            principal = service.authenticate(db, token)
+        except service.ServiceError:
+            raise  # auth-level 401 — recoverable when the identity is the agent cache
+        if principal.kind not in ("mcp", "agent"):
+            # Surface separation (docs/auth-redesign-plan.md §8.1): the stdio
+            # DOKKAEBI_TOKEN must be an `mcp` token (or the agent cache) —
+            # dashboard SESSION tokens and view_as sessions are REST-only.
+            # 401 keeps `_run`'s recovery semantics (no credential to re-mint
+            # from here — the message points at the dashboard MCP panel).
+            raise service.ServiceError(
+                401,
+                "this token is not valid on the MCP surface — issue an MCP token "
+                "from the dashboard (MCP panel) and set it as DOKKAEBI_TOKEN",
+            )
+        try:
+            result = fn(db, principal.user)  # agent tokens scope to the agent's owning user
+        except service.ServiceError as e:
+            raise ToolError(f"[dokkaebi {e.status}] {e.message}") from None
+        except ValidationError as e:
+            raise ToolError(f"[dokkaebi 422] invalid arguments — {_first_validation_error(e)}") from None
+        db.commit()  # sessions do NOT auto-commit on context exit
+        return result
+
+
 def _run(fn):
     """Authenticate, run in one transaction, and surface failures so the MODEL can read them.
 
@@ -85,14 +147,20 @@ def _run(fn):
     'Error executing tool <name>' (mcp SDK tools/base.py) — the exact failure mode behind
     the 2026-11-25 'job_log is consistently broken server-side' report (see
     docs/MCP_guardrails-plan.md Part 0).
+
+    401 recovery (2026-11-28): when the identity is the host's own agent token and the
+    server rejects it — the row was deleted out from under us (the owning user's
+    dashboard login purges the user's token rows, agent rows included) — the cached
+    mint is evicted, a fresh token is minted from the long-lived credential, and the
+    call is retried ONCE. A second 401 surfaces as-is; a revoked/rotated credential
+    already fails at mint time with the actionable message.
     """
-    with SessionLocal() as db:
+    token, from_agent = _resolve_token()
+    for attempt in range(2):  # at most ONE recovery re-mint — never a retry loop
         try:
-            principal = service.authenticate(db, _token())
-            result = fn(db, principal.user)  # agent tokens scope to the agent's owning user
-            db.commit()  # sessions do NOT auto-commit on context exit
-            return result
+            return _run_once(fn, token)
         except service.ServiceError as e:
-            raise ToolError(f"[dokkaebi {e.status}] {e.message}") from None
-        except ValidationError as e:
-            raise ToolError(f"[dokkaebi 422] invalid arguments — {_first_validation_error(e)}") from None
+            if not (from_agent and e.status == 401 and attempt == 0):
+                raise ToolError(f"[dokkaebi {e.status}] {e.message}") from None
+            _evict_agent_mint()
+            token, from_agent = _resolve_token()  # re-mints from the credential

@@ -1,10 +1,17 @@
 """Shared dependencies and view helpers for the API routers."""
+import re
+
 from fastapi import Header, HTTPException, Request
 from pydantic import ValidationError
 
 from core import models as m
 from core import service
 from core.db import SessionLocal
+
+# The SINGLE view-as carve-out (docs/auth-redesign-plan.md §4.4): an admin
+# inside a view-as session may revoke a token of the workspace being viewed
+# (reason required + token_revocations audit row). Nothing else is writable.
+_VIEW_AS_TOKEN_REVOKE_RE = re.compile(r"^/api/v1/admin/users/[^/]+/tokens/[^/]+$")
 
 
 class AuthUser:
@@ -36,20 +43,36 @@ def user_dep(
             p = service.authenticate(db, token)
             if p.kind == "agent":
                 raise HTTPException(403, "agent tokens are valid on the MCP surface only")
+            if p.kind == "mcp":
+                # Surface separation (docs/auth-redesign-plan.md §8.1): mcp
+                # tokens are MCP-surface-only — a leaked MCP token can't drive
+                # the dashboard (mirrors the agent check above).
+                raise HTTPException(403, "MCP tokens are valid on the MCP surface only")
             if p.kind == "view_as":
                 # THE read-only guard (docs/mockups/admin-users/README.md): one
                 # chokepoint — every authenticated REST route depends on this.
                 # GET/HEAD/OPTIONS serve the target workspace read-only; every
-                # mutation is refused before any service call runs.
-                if request.method not in ("GET", "HEAD", "OPTIONS"):
+                # mutation is refused before any service call runs — with ONE
+                # carve-out (docs/auth-redesign-plan.md §4.4): revoking a token
+                # of the workspace being viewed (reason required, audited).
+                carve_out = (
+                    request.method == "DELETE"
+                    and _VIEW_AS_TOKEN_REVOKE_RE.match(request.url.path) is not None
+                )
+                if request.method not in ("GET", "HEAD", "OPTIONS") and not carve_out:
                     raise HTTPException(
                         403,
                         "view-as session is read-only — exit the view-as session to make changes",
                     )
+                # The carve-out route gates on is_admin; force it so the gate
+                # passes, while is_view_as=True + viewed_by keep
+                # core/admin_users.revoke_token_on_behalf attributing the audit
+                # row to the minting admin and forcing target == this workspace
+                # (uniform 404 otherwise).
                 return AuthUser(
                     p.user.id,
                     p.user.username,
-                    bool(getattr(p.user, "is_admin", False)),
+                    bool(getattr(p.user, "is_admin", False)) or carve_out,
                     is_view_as=True,
                     viewed_by=p.viewed_by,
                 )

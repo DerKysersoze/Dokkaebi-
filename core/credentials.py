@@ -3,9 +3,13 @@ Part 6.1/6.2).
 
 Model: the AGENT holds a long-lived secret (admin-issued, stored sha256-only,
 rotated only when something is wrong). From it, short-lived agent tokens are
-minted on demand (`expires_in` = `token_ttl_seconds`, default 1 h — or null
-when the `tokens_never_expire` admin setting is on) — a leaked token dies by
-itself; a leaked secret is fixed by one rotation.
+minted on demand (`expires_in` = env `DOKKAEBI_TOKEN_TTL_SECONDS`, default 1 h)
+— a leaked token dies by itself; a leaked secret is fixed by one rotation.
+
+Note (2026-11-29, docs/auth-redesign-plan.md §7.2): this is a SEPARATE
+subsystem from the user session/mcp tokens (which are non-expiring). Agent
+tokens keep their short TTL by design — the credential is the trust anchor,
+the token a projection of it.
 
 - `POST /api/v1/oauth/token` (server/routers/oauth.py) — HTTP hosts: launcher
   scripts mint before connecting.
@@ -26,12 +30,24 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import models as m
-from .auth_users import _issue_token, _ttl
+from .auth_users import _issue_token
 from .common import Forbidden
 from .common import NotFound
 from .common import ServiceError
 from .common import _now
 from .common import hash_key
+
+
+def _ttl() -> int:
+    """Agent-token TTL at mint time — env default only (the admin-tunable
+    `token_ttl_seconds` setting was removed 2026-11-29 with the rotation
+    machinery; the env now applies to AGENT tokens alone, per plan §7.2)."""
+    from .config import settings
+
+    try:
+        return max(60, int(settings.token_ttl_seconds))
+    except Exception:
+        return 3600
 
 
 def _agent_for_user(db: Session, user, agent_id: str) -> m.Agent:
@@ -119,11 +135,10 @@ def mint_agent_token(db: Session, agent_id: str, secret: str, ttl_seconds: int |
         raise ServiceError(401, "invalid_client")
     cred.last_used_at = _now()
     if ttl_seconds is None:
-        ttl_seconds = _ttl(db)
-    # `tokens_never_expire` on → ttl_seconds is None → expires_at NULL (immortal)
-    expires_at = None if ttl_seconds is None else _now() + timedelta(seconds=int(ttl_seconds))
-    key = _issue_token(db, user, expires_at=expires_at, legacy_column=False)
-    # _issue_token writes a plain user-shaped row; flush (sessions are
+        ttl_seconds = _ttl()
+    expires_at = _now() + timedelta(seconds=int(ttl_seconds))
+    key = _issue_token(db, user, expires_at=expires_at)
+    # _issue_token writes a plain session-shaped row; flush (sessions are
     # autoflush=False) then stamp the agent subject so authenticate() resolves
     # this as an agent principal (MCP-only).
     db.flush()
@@ -131,4 +146,4 @@ def mint_agent_token(db: Session, agent_id: str, secret: str, ttl_seconds: int |
     if tok is not None:
         tok.subject_type = "agent"
         tok.subject_id = agent.id
-    return {"token": key, "expires_in": None if ttl_seconds is None else int(ttl_seconds), "scope": f"{user.username}/{agent.name}"}
+    return {"token": key, "expires_in": int(ttl_seconds), "scope": f"{user.username}/{agent.name}"}

@@ -10,18 +10,41 @@ from .common import Forbidden
 from .common import MESSAGE_ROLES
 from .common import NotFound
 from .common import ServiceError
+from .common import UNIQUE_ID_RE
+from .common import WORK_EVENT_KINDS
 from .common import _check_project_name
 from .common import _now
+from .config import settings
 from .helpers import _enqueue
 from .helpers import _latest_code_change
 from .helpers import _template_context_md
 from .helpers import _template_digest
 from .helpers import _truncate_diff
 
+UNIQUE_ID_HINT = "ID must be exactly 5 alphanumerics, '#', exactly 10 alphanumerics (e.g. aB3Zx#K9pQ2mL4vT)"
+
+
+def _validate_unique_ids(p: JobCreate) -> None:
+    """Compliance contract (docs/skill-serving-plan.md §3): the session
+    unique-ID, when present, must match the strict format — reject on the FIRST
+    job call, with the regex in the hint, so the model self-corrects immediately
+    (instead of discovering the drift at handoff)."""
+    meta = p.meta or {}
+    uid = str(meta.get("unique_id", "")).strip()
+    if uid and not UNIQUE_ID_RE.match(uid):
+        raise ServiceError(422, f"meta.unique_id is malformed ({uid[:24]!r}…) — {UNIQUE_ID_HINT}")
+    for tag in p.tags or []:
+        if isinstance(tag, str) and tag.startswith("dokkaebi-session:"):
+            tid = tag.split(":", 1)[1]
+            if not UNIQUE_ID_RE.match(tid):
+                raise ServiceError(422, f"tag 'dokkaebi-session:{tid[:24]}…' is malformed — {UNIQUE_ID_HINT}")
+
+
 def create_job(db: Session, user: m.User, p: JobCreate) -> m.Job:
     agent = _agent_for_user(db, p.agent_id, user)
     if not p.task.strip():
         raise ServiceError(400, "task required")
+    _validate_unique_ids(p)
     work_type = (p.work_type or "").strip()
     if work_type and work_type not in wf.WORKFLOWS:
         raise ServiceError(400, f"work_type must be one of: {', '.join(wf.WORKFLOW_KEYS)}")
@@ -32,6 +55,13 @@ def create_job(db: Session, user: m.User, p: JobCreate) -> m.Job:
         locked = db.scalar(select(m.Project).where(m.Project.owner_id == user.id, m.Project.name == project, m.Project.delivered.is_(True)))
         if locked is not None:
             raise ServiceError(409, f"project {project!r} is delivered (locked) — restore it before filing new work into it")
+        # Archived projects reject new work the same way (2026-11-30, user rule;
+        # served protocol MD rev 2 Step 2): a job filed into an archived board is
+        # invisible from the active board AND the unsorted tray — same failure
+        # mode as delivered, so the same refusal (409 + corrective hint).
+        shelved = db.scalar(select(m.Project).where(m.Project.owner_id == user.id, m.Project.name == project, m.Project.archived.is_(True)))
+        if shelved is not None:
+            raise ServiceError(409, f"project {project!r} is archived — unarchive it before filing new work into it, or file into an active project (or leave project empty for the unsorted tray)")
     job = m.Job(
         user_id=user.id,
         agent_id=agent.id,
@@ -200,6 +230,8 @@ def complete_job(db: Session, user: m.User, p: JobClose, *, manual: bool = False
     job = _job_for_user(db, p.job_id, user)
     if job.status in ("completed", "failed"):
         raise ServiceError(409, f"job is {job.status}")
+    if not manual:
+        _require_work_logged(db, job)  # hard rule — agent channel only (see helper)
     if p.diff.strip():
         diff, truncated = _truncate_diff(p.diff)
         _append_event(db, job, "artifact", "Final diff attached", {"diff": diff, "diff_truncated": truncated})
@@ -216,6 +248,34 @@ def complete_job(db: Session, user: m.User, p: JobClose, *, manual: bool = False
     job.fingerprint = wf.mark_result(job.fingerprint)  # the close reads as the Result phase
     _enqueue(db, "digest", {"job_id": job.id, "scope": "final", "summary_id": summary.id})
     return job
+
+def _require_work_logged(db: Session, job: m.Job) -> None:
+    """Hard rule (docs/skill-serving-plan.md §3, approved 2026-11-30): the AGENT
+    channel cannot complete a job with zero work-log events — a completed job
+    with no record defeats the observability contract. Escape hatches, in order:
+    settings.require_log_before_complete=False (ops off-switch), meta.no_log=true
+    declared at job_create (lightweight jobs), or the human Close-job card
+    (manual=True). `job_fail` is exempt by design — the failure event IS the
+    record, and a broken job should always be closable."""
+    if not settings.require_log_before_complete:
+        return
+    if isinstance(job.meta, dict) and job.meta.get("no_log"):
+        return
+    n = db.scalar(
+        select(func.count()).select_from(m.Event).where(
+            m.Event.job_id == job.id,
+            m.Event.type.in_(WORK_EVENT_KINDS),
+        )
+    )
+    if n:
+        return
+    raise ServiceError(
+        409,
+        "no work logged on this job — log the work with job_log before job_complete, "
+        "or declare meta={\"no_log\": true} at job_create for lightweight jobs "
+        "(the dashboard Close-job card is not affected)",
+    )
+
 
 def fail_job(db: Session, user: m.User, p: JobFail, *, manual: bool = False) -> m.Job:
     """Close the job as failed. `manual` has the same audit semantics as in

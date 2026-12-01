@@ -11,7 +11,7 @@
 // screen via `translate(pan) scale(zoom)` — zoom 0.25..3 at the cursor, free
 // pan, a collision separation pass, and phyllotaxis auto-arrange (R4).
 
-export type SwarmView = "swarm" | "board";
+export type SwarmView = "swarm" | "board" | "grid"; // grid = the approved mockup-C surface (2026-11-30), the default
 export type SwarmBoard = "active" | "delivered" | "archived";
 export type PlusCorner = "tl" | "tr" | "bl" | "br";
 
@@ -40,14 +40,14 @@ function finite(n: unknown): n is number {
 }
 
 export function loadSwarm(): SwarmStored {
-  if (typeof window === "undefined") return {};
+  if (typeof window === "undefined") return { view: "grid" };
   try {
     const raw = window.localStorage.getItem(KEY);
-    if (!raw) return {};
+    if (!raw) return { view: "grid" };
     const s = JSON.parse(raw);
     if (typeof s !== "object" || s === null) return {};
     const out: SwarmStored = {};
-    if (s.view === "swarm" || s.view === "board") out.view = s.view;
+    if (s.view === "swarm" || s.view === "board" || s.view === "grid") out.view = s.view;
     if (s.board === "active" || s.board === "delivered" || s.board === "archived") out.board = s.board;
     if (typeof s.trayOpen === "boolean") out.trayOpen = s.trayOpen;
     // item 6 (2026-11-25): only TL/TR exist now — a saved bl/br migrates to the nearest top corner
@@ -69,9 +69,10 @@ export function loadSwarm(): SwarmStored {
       }
       if (ok) out.pos = pos; // any corrupt entry -> drop the whole save, defaults stand in
     }
+    if (!out.view) out.view = "grid"; // grid is the default surface (deployment decision 1, 2026-11-30)
     return out;
   } catch {
-    return {}; // unreadable -> deterministic defaults
+    return { view: "grid" }; // unreadable -> deterministic defaults
   }
 }
 
