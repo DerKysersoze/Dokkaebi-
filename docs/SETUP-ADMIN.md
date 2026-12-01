@@ -141,7 +141,6 @@ docker compose exec api alembic upgrade head   # idempotent
 | `pydantic>=2.7` + `pydantic-settings` | schemas + env-driven config |
 | `httpx` | outbound LLM calls |
 | `mcp>=2.3,<3` | MCP SDK (2.x: `FastMCP` → `MCPServer`) |
-| `pytest` | the test suite |
 
 **Node** (`web/package.json`): Next.js 15, React, Tailwind 4, `react-markdown`.
 
@@ -155,7 +154,6 @@ hash embedder**, so the system always works fully offline.
 ## 6. Verify
 
 ```bash
-pytest -q                  # offline suite (SQLite)
 python scripts/smoke.py    # starts the gateway in-process on a temp DB and runs the
                            # full two-agent handoff story over real HTTP
 ```
@@ -377,11 +375,10 @@ OpenAI-compatible pass-through in front of local inference).
 
 `DOKKAEBI_GATEWAY_UPSTREAM` points the built-in OpenAI-compatible proxy at your
 local inference endpoint (e.g. Ollama `http://localhost:11434/v1`); clients point
-their `base_url` at the dokkaebi port. See [gateway-proxy.md](gateway-proxy.md).
+their `base_url` at the dokkaebi port.
 
 ### Testing & demo data
 
-- `pytest -q` — offline, SQLite, safe to run anywhere.
 - `scripts/smoke.py` — end-to-end two-agent handoff over real HTTP (temp DB).
 - `scripts/seed_fake_data.py`, `examples/demo_agents.py`, `examples/workflow_demo.py`
   — demo workloads for the board/swarm view.

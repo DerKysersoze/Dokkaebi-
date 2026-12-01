@@ -50,12 +50,6 @@ runs the full two-agent handoff story over real HTTP):
 python scripts/smoke.py
 ```
 
-**Full test suite** (offline, SQLite):
-
-```bash
-pytest -q
-```
-
 ## Quickstart (Docker: local-first, same image on VM/AWS/GCP)
 
 ```bash
