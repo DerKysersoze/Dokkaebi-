@@ -14,7 +14,7 @@
 "use strict";
 
 /* Logo: prefer the inlined data URI (logo.js) — self-contained, no path fragility. */
-const LOGO_SRC = (typeof window !== "undefined" && window.LOGO_DATAURI) || "../../../Images/Logos/dok_logo-live.png";
+const LOGO_SRC = (typeof window !== "undefined" && window.LOGO_DATAURI) || "../../../Images/Logos/dokkaebi_02.png";
 
 /* Job deep-links: reports carry short ids (job·c968ad01); the app links on full UUIDs.
    window.JOB_LINKS = { "c968ad01": "<full-uuid>", ... } (resolved by the API/DB in phase 2).
