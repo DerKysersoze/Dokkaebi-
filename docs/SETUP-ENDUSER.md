@@ -15,8 +15,8 @@
 Your AI assistants report their work to one place — a live **board** of jobs with
 status, digests, cost, and a full timeline per job. When an agent's context runs out
 it hands off, and the *next* agent (any model) picks up from the handoff document.
-You also organize work into **project bubbles** and **mutual swarms** (explained in
-[§7](#7-project-bubbles--mutual-swarms)) and generate archived **reports** on demand.
+You also organize work into **projects** and **mutual swarms** (explained in
+[§7](#7-projects--mutual-swarms-the-grid-surface)) and generate archived **reports** on demand.
 
 You do none of the logging yourself. Two pieces make it automatic:
 
@@ -53,8 +53,9 @@ Open the dashboard URL (e.g. `http://localhost:3000`):
 - The login screen also accepts a **raw token** (`dkb_…`) directly if your admin
   hands one to you (ops path).
 
-Once in, the **board** (top right: **grid / board** toggle) is your main surface —
-[§6](#6-using-the-dashboard) and [§7](#7-project-bubbles--mutual-swarms).
+Once in, the **board** (grid surface by default; switch to the classic board in
+⚙ admin → You → Board & display) is your main surface —
+[§6](#6-using-the-dashboard) and [§7](#7-projects--mutual-swarms-the-grid-surface).
 
 ![Login screen — sign in, create account with an invite code, or paste a token](screenshots/login.png)
 
@@ -199,10 +200,10 @@ Every MCP tool has a 1:1 REST endpoint — see the table in the
 
 ## 5. What you get in the dashboard
 
-- **Board (at a glance)** — three surfaces over the same live data: **grid**
-  (default), **board** (classic cards), and **swarm** (bubbles, next section).
-  Every job shows type badge, one-line outcome, status, progress, agent + model,
-  cost, last activity, "via …" (which client/app it came from). Filters
+- **Board (at a glance)** — two surfaces over the same live data: **grid**
+  (default — projects as buckets with job minicards, §7) and **board** (classic
+  cards). Every job shows type badge, one-line outcome, status, progress, agent
+  + model, cost, last activity, "via …" (which client/app it came from). Filters
   (status / agent / workflow / search) + full-text and **semantic** work-log
   search.
 - **Job page** — the full timeline (decisions, tool calls, errors, artifacts),
@@ -214,10 +215,15 @@ Every MCP tool has a 1:1 REST endpoint — see the table in the
   archived with every report — viewable and exportable (`.md` / `.json` / print).
 - **MCP sessions strip** — which client connected, when, and what it produced.
 
-![The at-a-glance board in grid view with project cards](screenshots/board.png)
+![The at-a-glance board — grid surface with project buckets](screenshots/board-grid.png)
 
-*The board — grid view by default (top-right toggle: **grid / board**; swarm is
-set in ⚙ admin → You → Board & display). Live-updating via WebSocket.*
+*The board — grid surface by default (switch grid / board in ⚙ admin → You →
+**Board & display**; remembered per browser). Live-updating via WebSocket.*
+
+![Classic board surface — live job cards with digests](screenshots/board.png)
+
+*The classic board surface — job cards with digests, status, attribution, and
+search.*
 
 ![Job page — timeline, events, code review, handoff](screenshots/job.png)
 
@@ -243,116 +249,89 @@ entries arrive live in the append-only feed.*
    job appears on the board — live-updating as the agent logs.
 3. **Click a card** → job page: read the timeline, review any proposed code,
    follow handoffs.
-4. **Organize** — drag the job into a **project bubble** (or leave it in the
-   Unsorted tray; file it later).
-5. **Report** — open the bubble → **report** → pick level + window → generate.
+4. **Organize** — use the card's **move menu** to file the job into a project
+   (or leave it in the incoming dock; file it later — every move is undoable).
+5. **Report** — open the project's details card → **Reports** → pick level +
+   window → Generate (or run an AI-summary report in the reporting area, §5).
    Every report is archived and exportable (.md / .json / print).
 
 ---
 
-## 7. Project bubbles & mutual swarms
+## 7. Projects & mutual swarms (the grid surface)
 
-The **swarm view** (one of the three board surfaces — pick it in ⚙ admin → You →
-**Board & display**) is the project-level picture: a canvas of **bubbles**, each
-one a container of work. There are two kinds.
+The **grid surface** (the default — switch grid / board in ⚙ admin → You →
+**Board & display**, remembered per browser) is the project-level picture: your
+projects as **buckets** with their jobs as **minicards**, unsorted work in the
+**incoming dock**, and **mutual swarms** (shared job buckets) in their own
+strip. Everything live-updates.
 
-![Swarm view — project bubbles and a mutual-swarm bucket on the canvas](screenshots/swarm.png)
+![Grid surface — project buckets with job minicards and the incoming dock](screenshots/board-grid.png)
 
-*The swarm canvas — project **bubbles** (circles), a **mutual-swarm** bucket
-(rounded violet box with `⇌`), the Unsorted tray on the left, and the
-Active / Delivered / Archived board switcher top-right.*
+*The grid surface — project buckets with minicards and shared-with pips, the
+incoming dock for unsorted work, and the mutual-swarm strip (shared buckets).*
 
 ### 7.1 The two container types
 
-| | **Project bubble** | **Mutual swarm** |
+| | **Project** | **Mutual swarm** |
 |---|---|---|
-| Shape | **Circle** | **Rounded box, lighter violet, `⇌` badge** |
+| Look | bucket with name + shared-with pips | bucket in the **Mutual swarms** strip (`⇌` / *shared bucket*) |
 | Goal | **Required** — the human-set endstate ("what must be delivered?") | **None by design** — it's a bucket |
 | Purpose | one goal-driven deliverable | **shared, reusable work** used by several projects |
-| Members | yes — pips on the circle (owner + members) | n/a |
-| Reports | yes — level × window, archived | n/a (its jobs are reviewed where used) |
-| Merge into | projects only (project → project) | mutuals only (mutual → mutual) |
+| Members | yes — pips on the bucket (owner + members) | n/a |
+| Reports | yes — level × window, archived (details card) | n/a (its jobs are reviewed where used) |
 
 **Rule of thumb:** work that *delivers something* → project. Work that *serves
 several projects* (shared fixes, platform chores, ongoing maintenance) → mutual.
 
-### 7.2 Project bubbles — day to day
+### 7.2 Day to day
 
-- **Create** — click the dashed **＋** circle (pinned to a screen corner; 📌 moves
-  the corner), name it, set the **goal** (required), pick **acceptable work types**
-  (optional — a *soft* filter: mismatching jobs are flagged amber `⚠ outside
-  filter`, never blocked). You can also **drop a job card** onto ＋ to create
-  *and* file the job in one step.
-- **File work** — drag cards from the **Unsorted tray** (left) onto the bubble.
-  The bubble's size grows with job count; live work makes it **glow** and stream
-  animated edges between active bubbles.
-- **Open** — **click the bubble**: the board clears (other circles ghost), all its
-  jobs fan out as **review cards** with bezier connectors to the hub, and the
-  **details** panel opens next to it. `Esc` / backdrop click restores the board.
-- **Details (SwarmCard)** — goal + full change history (`human-approved` badge,
-  set by / when), work-type filter, a **time lens** (`1h | 1d | 1w | 1q`), the job
-  list (status, agent, cost), and the **reports** panel.
-- **Reports** — pick a level (`detailed` or `ludicrous` — full structured record,
-  no LLM) × a window (presets or **custom** date range) → **Generate**. Works
-  offline (deterministic `template` engine when no LLM is reachable). Every report
-  is **archived** (append-only, no delete) with an accountability header
-  (level · range · model · jobs/events · by · when), and exportable as
-  **`.md` / `.json` / print (→ PDF)**.
-- **Deep link** — `http://localhost:3000/?project=<name>` opens that bubble
-  directly (used by report headers, marked ↗).
+- **Create** — from any card's **move menu**: *"create a project and file it
+  there"* — name + **goal** (required for projects) in one step.
+- **File work** — the **move menu** on any card (grid minicards, incoming dock,
+  or classic board cards): pick the destination project. *"Unsorted — the
+  incoming tray"* returns a filed job to the dock. Every move is **undoable**
+  from the toast — the visible "it happened".
+- **Open a project** — click the bucket header → the **details card**: goal +
+  change history, work types (a *soft* filter — mismatching jobs are flagged,
+  never blocked), a **time lens** (`1h | 1d | 1w | 1q`), the job list (status,
+  agent, cost), and **Reports** (level × window → Generate; archived;
+  exportable as **`.md` / `.json` / print**).
+- **Open a mutual** — click its header → the **mutual card**: its jobs plus
+  **"Shared to"** — the projects using a job from this swarm, each linking back
+  to that project's card on the grid.
+- **Pins & groups** — pin buckets or group them to taste; remembered per browser.
 
-![An opened project bubble — review cards fanned out around the hub with the details panel](screenshots/swarm-open.png)
+![Mutual swarm — shared job bucket with its jobs](screenshots/mutual.png)
 
-*An opened bubble — every job fanned out as a **review card** connected to the
-hub, with the **details panel** (goal, work types, time lens, jobs, reports)
-next to it. `Esc` restores the board.*
+*The **MUTUAL-SWARM** bucket — a shared job bucket (no goal by design) with its
+jobs and shared-with pips.*
 
 ### 7.3 Mutual swarms — the sharing model
 
-A mutual-swarm is a **job bucket**: jobs placed in it live there, and project
-bubbles can **use** them.
+A mutual is a **job bucket**: jobs filed there serve several projects.
 
-- **Share (the core flow)** — drag a bucket job onto a project bubble and you're
-  asked:
-  - **Share with “P”** — the job **stays in the bucket**; a link is created and the
-    bubble "uses" it. One job can be shared with any number of bubbles.
-  - **Move to “P”** — the job **leaves the bucket** and P becomes its home.
-- **Move breaks links (with an accountability warning)** — moving a job that is
-  already shared lists **every bubble that uses it** and highlights their link
-  lines in the dialog. Confirming removes all links. This is the shared-work
-  safety net.
-- **Un-share** — drag a shared job back onto its bucket (link removed, job stays).
-- **Link lines** — faint at rest; bright while the mutual (or a using project) is
-  selected/open.
-- **Merge** — drag one mutual onto another (or select → `merge` → drag): bucket
-  jobs re-home, links are **preserved** (they point at the jobs, not the bucket).
-  Undo: 60 s toast **and** a persistent `undo merge` row on the archive card.
+- **Shared-with pips** — the bucket shows who it's shared with (owner ringed,
+  up to 3 members, then "+N"); a bucket with no one shown is not shared.
+- **Use a bucket job in a project** — the mutual card lists every project using
+  a job from the swarm under **"Shared to"** (with a link to that project's
+  card). One job can serve any number of projects.
+- **Move** — a bucket job can be moved into a project via the move menu (undo
+  from the toast); the move menu only offers **active** destinations —
+  archived/delivered containers are never offered (server-locked).
 
-### 7.4 Lifecycle — the three swarm boards
+### 7.4 Lifecycle — Active · Delivered · Archived
 
-Top-right, beside the swarm/board toggle: **Active swarms | Delivered swarms |
-Archived swarms**.
+Each bucket carries a board state; the state is visible on its card
+(*DELIVERED* / *ARCHIVED*) and in the project menu (⋯ on the bucket header):
 
-- **Mark delivered** (projects, **human-only** action) — the bubble moves to
-  **Delivered swarms** as a locked, read-only state (reports + details only).
-  Shared jobs are **copied in** at delivery (dashed `⇌` border) so the record is
-  self-contained; originals stay in their buckets. `restore to active` reopens it.
-- **Archive** — select → `archive`: the bubble leaves the active board (jobs stay
-  filed where they are; goal/history/reports preserved), appears on **Archived
-  swarms** (dimmed, with an `Unarchive` button and, if merged, its lineage
-  `merged into “B” by … · [undo merge]`).
-- **Delete** — archived bubbles can be hard-deleted from the archive board (red
-  confirm: *"this cannot be undone"*); their job cards return to the Unsorted tray
-  (the work is kept).
-
-### 7.5 At-a-glance navigation
-
-- **Zoom** `0.25×–3×` (wheel at cursor, or the bottom-right controls: `+ − fit 100% 1:1`),
-  **pan** by dragging empty canvas. Bubbles can never be zoomed/panned out of the
-  board.
-- **Filters** (header chips): `All | Projects | Mutuals` · `All | Live | Idle` · name
-  search. Excluded circles ghost to 5% — your arrangement is never reflowed.
-- **Auto-arrange** — one click to a tidy organic layout when the board gets wild.
+- **Mark as delivered** (projects, **human-only** action) — the bucket moves to
+  the **Delivered** board as a locked, read-only state (details + reports only).
+  Undo from the toast, or **Restore to active** later.
+- **Archive** — the bucket moves to the **Archived** board (dimmed; goal,
+  history and reports preserved). Undo from the toast, or **Restore to active**
+  later.
+- Delivered/archived buckets are **never** offered as move destinations, and
+  their jobs stay filed where they are (the work is always kept).
 
 ---
 
@@ -362,13 +341,14 @@ Archived swarms**.
 2. In LM Studio: *"Add retry backoff to the gateway client, then fix the failing
    test."* — the agent registers, creates a job, and starts logging.
 3. Watch the board: the job card appears, digests and progress update live.
-4. Open the **swarm view**, click **＋**, create a project bubble with a goal
-   ("gateway retry works + tests green"), drag the job in.
+4. Move the card: **move menu → create a project** with a goal
+   ("gateway retry works + tests green") — the job is filed there in the same step.
 5. Mid-task the agent hits its context limit → **handoff** appears on the card.
    Tell a *different* agent: *"Resume job \<id\> — `context_get` it."* It picks up
    from `context.md` + the latest diff.
 6. The agent proposes a code change → **approve it on the job page**.
-7. Friday: open the bubble → **report** → `detailed` × `1w` → export `.md`.
+7. Friday: open the project's details card → **Reports** → `detailed` × `1w`
+   → export `.md`.
 
 ---
 
@@ -380,7 +360,7 @@ Archived swarms**.
 | **403 "password change required"** | Set a new password (login screen) before you'll get a token. |
 | Agent isn't reporting | (1) skill folder in the skills dir? (2) MCP server configured (this guide §4)? (3) server up — ask admin. (4) new session? (skill is read at session start). |
 | `dok.cmd` error: token not set | Put `DOKKAEBI_TOKEN` or the `mcp-host.env` credential pair next to it (§4 Option A). |
-| Bubble won't open / board looks odd | Your canvas layout is saved in your browser's `localStorage` — reset it from the swarm view's controls or clear site data. |
+| Grid arrangement looks odd | Your pins/groups and layout preferences are saved in your browser's `localStorage` — clear site data to restore the default arrangement. |
 | Can't create a project: goal missing | Goals are required for **projects** (mutuals have none by design). |
 
 ---

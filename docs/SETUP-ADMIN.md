@@ -381,7 +381,7 @@ their `base_url` at the dokkaebi port.
 
 - `scripts/smoke.py` — end-to-end two-agent handoff over real HTTP (temp DB).
 - `scripts/seed_fake_data.py`, `examples/demo_agents.py`, `examples/workflow_demo.py`
-  — demo workloads for the board/swarm view.
+  — demo workloads for the board.
 
 ---
 
@@ -417,5 +417,5 @@ alembic chain under [`migrations/`](../migrations/) is the formal record.
 
 ## More reading
 
-- [SETUP-ENDUSER.md](SETUP-ENDUSER.md) — skill install, desktop apps, bubbles & swarms
+- [SETUP-ENDUSER.md](SETUP-ENDUSER.md) — skill install, desktop apps, projects & mutual swarms
 - [README.md](../README.md) — the agent contract (MCP tools)

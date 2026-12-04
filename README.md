@@ -17,11 +17,16 @@ detail, including code work that can be handed off and resumed.
 - **Resume**: when an agent's context fills up it hands off; the next agent —
   any model — picks up from `context.md` + the latest diff.
 
+<p align="center">
+  <img src="docs/screenshots/board-grid.png" alt="The Dokkaebi board — grid surface with project buckets and job minicards" width="100%">
+  <br><sub>The board — grid surface (default): projects as buckets, jobs as minicards, unsorted work docked at the side.</sub>
+</p>
+
 ## Setup guides
 
 | You are… | Read |
 |---|---|
-| An **end user** — connecting an AI app (LM Studio / Claude Desktop / function-calling), installing the Dokkaebi skill (the MD), using **project bubbles & mutual swarms** | [docs/SETUP-ENDUSER.md](docs/SETUP-ENDUSER.md) |
+| An **end user** — connecting an AI app (LM Studio / Claude Desktop / function-calling), installing the Dokkaebi skill (the MD), using **projects & mutual swarms** | [docs/SETUP-ENDUSER.md](docs/SETUP-ENDUSER.md) |
 | An **admin** — installing, required packages, first login, users & invite codes, agent credentials, good-to-knows | [docs/SETUP-ADMIN.md](docs/SETUP-ADMIN.md) |
 
 ## Quickstart (local, no Docker)
@@ -57,6 +62,43 @@ docker compose up --build -d
 docker compose exec api alembic upgrade head   # applied automatically on boot
 curl -X POST localhost:8100/api/v1/users -d '{"username":"alice"}' -H 'content-type: application/json'
 ```
+
+## Look inside
+
+<p align="center">
+  <img src="docs/screenshots/board.png" alt="Classic board surface — live job cards with digests" width="100%">
+  <br><sub>The classic board surface — live job cards with digests, status, attribution and work-log search.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/job.png" alt="Job detail — full work-log timeline" width="100%">
+  <br><sub>Job detail — the full work-log timeline, handoff chain, and how the session was recorded.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/code-review.png" alt="Code review — approve or request changes on a proposed diff" width="100%">
+  <br><sub>Code work — an agent proposes a diff; you approve, request changes, or reject with comments (no GitHub required).</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/mutual.png" alt="Mutual project bucket — shared work between users" width="100%">
+  <br><sub>Mutual projects — work shared between users, with shared-in jobs visible in the bucket.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/admin.png" alt="Admin console — overview and connections" width="100%">
+  <br><sub>Admin console — status, connections, users, invites, MCP tokens, skill rules and deployment settings.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/reporting.png" alt="Reporting area — per-project AI-summary feed" width="100%">
+  <br><sub>Reporting area — per-project, append-only: your own MCP agent condenses the full record into the feed.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/sql.png" alt="SQL browser — table browser and SELECT console" width="100%">
+  <br><sub>SQL browser — read-only table browser + validated SELECT console, admin-gated.</sub>
+</p>
 
 ## The agent contract (MCP tools)
 
