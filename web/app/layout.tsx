@@ -1,4 +1,5 @@
 import "./globals.css";
+import "./tokens.css"; // theme tokens — dark (default) · slate (D2 per-server setting)
 import { AppShell } from "../components/AppShell";
 
 export const metadata = {

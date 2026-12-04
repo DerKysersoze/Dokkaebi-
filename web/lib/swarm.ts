@@ -11,7 +11,7 @@
 // screen via `translate(pan) scale(zoom)` — zoom 0.25..3 at the cursor, free
 // pan, a collision separation pass, and phyllotaxis auto-arrange (R4).
 
-export type SwarmView = "swarm" | "board" | "grid"; // grid = the approved mockup-C surface (2026-11-30), the default
+export type SwarmView = "grid" | "board"; // grid = the approved nav-unification bucket/minicard surface (default) · the legacy swarm/graph surfaces are retired (phase 7, 2026-12-04) — a saved "swarm"/"graph" pref migrates to "grid" (loadSwarm)
 export type SwarmBoard = "active" | "delivered" | "archived";
 export type PlusCorner = "tl" | "tr" | "bl" | "br";
 
@@ -47,7 +47,7 @@ export function loadSwarm(): SwarmStored {
     const s = JSON.parse(raw);
     if (typeof s !== "object" || s === null) return {};
     const out: SwarmStored = {};
-    if (s.view === "swarm" || s.view === "board" || s.view === "grid") out.view = s.view;
+    if (s.view === "grid" || s.view === "board") out.view = s.view; // saved "swarm"/"graph" (retired) fall through → default "grid" below
     if (s.board === "active" || s.board === "delivered" || s.board === "archived") out.board = s.board;
     if (typeof s.trayOpen === "boolean") out.trayOpen = s.trayOpen;
     // item 6 (2026-11-25): only TL/TR exist now — a saved bl/br migrates to the nearest top corner

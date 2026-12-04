@@ -2,6 +2,7 @@
 
 import type { Ev } from "../../lib/api";
 import { Diff } from "../ui";
+import { Icon } from "../chrome/icons";
 
 /* ---------- type badge (icon + label, colored per event type) ---------- */
 const BADGE: Record<string, string> = {
@@ -19,12 +20,12 @@ const ICON: Record<string, string> = {
   system: "◈",
   progress: "▸",
   decision: "◆",
-  tool_call: "⚙",
+  tool_call: "sliders",
   artifact: "▣",
   error: "✕",
   handoff: "⇄",
   note: "▹",
-  message: "💬",
+  message: "message",
 };
 
 export function TypeBadge({ type }: { type: string }) {
@@ -32,7 +33,11 @@ export function TypeBadge({ type }: { type: string }) {
     <span
       className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${BADGE[type] || BADGE.system}`}
     >
-      <span className="text-[11px]">{ICON[type] || "◈"}</span>
+      {ICON[type] === "sliders" || ICON[type] === "message" ? (
+        <Icon name={ICON[type]} size={11} />
+      ) : (
+        <span className="text-[11px]">{ICON[type] || "◈"}</span>
+      )}
       {type}
     </span>
   );

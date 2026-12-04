@@ -2,7 +2,7 @@ import type { Overview } from "../../lib/api";
 
 export function OverviewPanel({ overview }: { overview: Overview | null }) {
   return (
-    <section id="status" className="mb-9 scroll-mt-6">
+    <section id="status" className="mb-9 scroll-mt-20">
       <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">Status · read only</span>
       <h2 className="mt-1.5 mb-4 text-[15px] font-semibold text-zinc-100">The observatory watching itself</h2>
       {overview && (

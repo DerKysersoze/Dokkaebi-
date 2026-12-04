@@ -38,7 +38,7 @@ export function ConnectionsPanel({
   error?: string;
 }) {
   return (
-    <section id="connections" className="mb-9 scroll-mt-6">
+    <section id="connections" className="mb-9 scroll-mt-20">
       <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">Connections · MCP sessions</span>
       <h2 className="mt-1.5 mb-1 text-[15px] font-semibold text-zinc-100">Every client handshake, in one place</h2>
       <p className="mb-3 text-[11.5px] leading-snug text-zinc-500">
@@ -139,7 +139,7 @@ export function ConnectionsPanel({
                         <button
                           onClick={() => onToggleCalls(s)}
                           disabled={callsBusyId === s.id}
-                          title="expand — every observed MCP message on this connection (P1 call log)"
+                          title="expand — every observed MCP message on this connection"
                           className={`rounded-md border px-2 py-1 text-[11px] transition-colors disabled:opacity-50 ${
                             calls
                               ? "border-zinc-300 bg-zinc-100 font-medium text-zinc-950"

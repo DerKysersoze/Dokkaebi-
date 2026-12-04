@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, Me, McpTokenView, TokenRevocationView } from "../../lib/api";
 import { agoText, fmt, SectionError } from "./ui";
+import { Icon } from "../chrome/icons";
 
 const MASK = "••••••••";
 const Q1_WARNING =
@@ -182,7 +183,7 @@ export function MCPPanel({ me, onClose }: { me: Me | null; onClose: () => void }
             aria-label="close"
             className="rounded-md border border-zinc-700 px-2 py-1 text-xs text-zinc-400 transition-colors hover:border-zinc-500 hover:text-zinc-200"
           >
-            ✕
+            <Icon name="x" size={13} />
           </button>
         </div>
 

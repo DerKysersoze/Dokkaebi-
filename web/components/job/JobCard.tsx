@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Job } from "../../lib/api";
 import { Bar, CodeBadge, STATUS, ago } from "../ui";
+import { Icon } from "../chrome/icons";
 import { WORKFLOW_META } from "../../lib/workflows";
 
 /** Variant C · editorial — the produced result is the headline.
@@ -29,7 +30,12 @@ const STRIP_TONE: Record<string, string> = {
   decision: "sky", handoff: "sky", artifacts: "amber", system: "zinc",
 };
 
-export function JobCard({ j }: { j: Job }) {
+/**
+ * onMoveRequest — the shared move menu (nav-unification D5): pass a callback
+ * to show the small move button; it gets (job, anchorEl). Omit for surfaces
+ * that have no move affordance. The card body stays a pure "open the job" link.
+ */
+export function JobCard({ j, onMoveRequest }: { j: Job; onMoveRequest?: (j: Job, anchorEl: HTMLElement) => void }) {
   const st = STATUS[j.status] || STATUS.paused;
   const meta = WORKFLOW_META[j.work_type || "custom"] || WORKFLOW_META.custom;
   const [pBg, pBorder, pText] = PANEL[meta.tone] || PANEL.zinc;
@@ -53,10 +59,25 @@ export function JobCard({ j }: { j: Job }) {
         >
           <span>{meta.icon}</span> {meta.label}
         </span>
-        <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px]">
+        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px]">
           <span className={st.text}>{j.status}</span>
           <span className="text-zinc-600">·</span>
           <span className="text-zinc-500">{ago(j.updated_at)}</span>
+          {onMoveRequest && (
+            <button
+              type="button"
+              title="Move this job — to a project, a mutual swarm, or back to unsorted"
+              aria-label="Move this job"
+              onClick={(e) => {
+                e.preventDefault(); // don't follow the card link
+                e.stopPropagation();
+                onMoveRequest(j, e.currentTarget);
+              }}
+              className="-mr-1 -mt-0.5 rounded-md p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-500"
+            >
+              <Icon name="move" size={14} />
+            </button>
+          )}
         </span>
       </div>
 
@@ -141,10 +162,10 @@ export function JobCard({ j }: { j: Job }) {
         </span>
         {j.source === "imported" && (
           <span
-            title="Imported from an MD work-log file — no MCP connection needed (docs/md-worklog-format.md)"
+            title="Imported from an MD work-log file — no MCP connection needed"
             className="text-violet-300/90"
           >
-            ⤵ imported
+            <Icon name="download" size={11} className="inline -mt-px" /> imported
           </span>
         )}
         {stale && (
@@ -154,12 +175,12 @@ export function JobCard({ j }: { j: Job }) {
         )}
         {blockers > 0 && (
           <span title={`${blockers} blocker event(s) in the work log`} className="text-rose-400">
-            ⚑ {blockers}
+            <Icon name="flag" size={11} className="inline -mt-px" /> {blockers}
           </span>
         )}
         {j.handoff_count > 0 && (
           <span title={`${j.handoff_count} handoff(s) — the resume chain between agents`} className="text-sky-300/80">
-            ⇄ {j.handoff_count}
+            <Icon name="link" size={11} className="inline -mt-px" /> {j.handoff_count}
           </span>
         )}
         {j.code_change && <CodeBadge s={j.code_change.status} />}

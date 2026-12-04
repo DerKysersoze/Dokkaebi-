@@ -63,11 +63,10 @@ async def ws_feed(ws: WebSocket, token: str = "") -> None:
     try:
         await ws.send_json({"type": "hello", "user": username})
         cursor = 0
-        while True:
-            # drop stale state from previous iterations before draining — a wakeup that
-            # arrives during the drain is re-checked by the wait below (and any events it
-            # signals are picked up here or in the next iteration).
-            wakeup.clear()
+
+        async def drain() -> int:
+            """Send all new event rows; returns how many were sent."""
+            nonlocal cursor
             with SessionLocal() as db:
                 rows = db.execute(
                     select(m.Event, m.Job)
@@ -76,20 +75,40 @@ async def ws_feed(ws: WebSocket, token: str = "") -> None:
                     .order_by(m.Event.id)
                     .limit(500)
                 ).all()
-                for event, job in rows:
-                    cursor = max(cursor, event.id)
-                    await ws.send_json(
-                        {
-                            "type": "event",
-                            "job_id": job.id,
-                            "event": {"seq": event.seq, "type": event.type, "text": event.text, "data": event.data, "at": event.created_at.isoformat() if event.created_at else None},
-                        }
-                    )
+            n = 0
+            for event, job in rows:
+                cursor = max(cursor, event.id)
+                await ws.send_json(
+                    {
+                        "type": "event",
+                        "job_id": job.id,
+                        "event": {"seq": event.seq, "type": event.type, "text": event.text, "data": event.data, "at": event.created_at.isoformat() if event.created_at else None},
+                    }
+                )
+                n += 1
+            return n
+
+        while True:
+            # drop stale state from previous iterations before draining — a wakeup that
+            # arrives during the drain is re-checked by the wait below (and any events it
+            # signals are picked up in the post-wake drain).
+            wakeup.clear()
+            await drain()
             # wait for the next wakeup or safety-net timeout (~5 s) — catches cross-process events
+            woken = False
             try:
                 await asyncio.wait_for(wakeup.wait(), timeout=5.0)
+                woken = True
             except asyncio.TimeoutError:
                 pass
+            if woken:
+                # A write committed (deps._with_session wakes after commit). Re-drain so
+                # any events it appended are delivered; if it appended NONE (metadata —
+                # e.g. a job move: core/mcp_sessions.move_job "sorting the board is
+                # metadata, not work"), send a tick. Clients refresh on ANY message;
+                # without this the change is invisible to every other tab.
+                if await drain() == 0:
+                    await ws.send_json({"type": "tick"})
     except Exception:
         # client disconnect or server shutdown — exit quietly
         pass

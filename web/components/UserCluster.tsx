@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { setToken, Me } from "../lib/api";
 import { MCPPanel } from "./admin/MCPPanel";
+import { Icon } from "./chrome/icons";
 
 export function UserCluster({ me }: { me: Me | null }) {
   const [mcpOpen, setMcpOpen] = useState(false);
@@ -27,17 +28,17 @@ export function UserCluster({ me }: { me: Me | null }) {
       )}
       <Link
         href="/reporting"
-        title="Reporting area — per-project AI-summary reports, delegated to your MCP agent (docs/reporting-area-plan.md)"
+        title="Reporting area — per-project AI-summary reports, delegated to your MCP agent"
         className="rounded-md border border-zinc-700 px-2 py-1 text-zinc-400 transition-colors hover:border-zinc-500 hover:text-zinc-200"
       >
-        📊 reporting
+        <span className="flex items-center gap-1.5"><Icon name="reports" size={12} /> reporting</span>
       </Link>
       <Link
         href="/admin"
         title="Admin console — connections, status, settings"
         className="rounded-md border border-zinc-700 px-2 py-1 text-zinc-400 transition-colors hover:border-zinc-500 hover:text-zinc-200"
       >
-        ⚙ admin
+        <span className="flex items-center gap-1.5"><Icon name="admin" size={12} /> admin</span>
       </Link>
       {me?.is_admin && (
         <Link
@@ -45,7 +46,7 @@ export function UserCluster({ me }: { me: Me | null }) {
           title="SQL browser — tables, browse, read-only queries (admin)"
           className="rounded-md border border-zinc-700 px-2 py-1 text-zinc-400 transition-colors hover:border-zinc-500 hover:text-zinc-200"
         >
-          🗄 database
+          <span className="flex items-center gap-1.5"><Icon name="database" size={12} /> database</span>
         </Link>
       )}
       <button

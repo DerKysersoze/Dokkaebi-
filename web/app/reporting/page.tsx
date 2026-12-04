@@ -28,8 +28,9 @@ import type { ProjectSummary, ReportFeedEntry } from "../../lib/api";
 import { api, token, setToken } from "../../lib/api";
 import { STATUS, ago, useLive } from "../../components/ui";
 import { useShell } from "../../components/AppShell";
-import { UserCluster } from "../../components/UserCluster";
+import { LivePill, SurfaceBar } from "../../components/chrome/SurfaceBar";
 import { Login } from "../../components/board/Login";
+import { Icon } from "../../components/chrome/icons";
 import { ReportFeed } from "../../components/reporting/ReportFeed";
 import { ReportWindow } from "../../components/reporting/ReportWindow";
 import { ReportPDF, ReportPDFHandle } from "../../components/report/ReportPDF";
@@ -110,6 +111,14 @@ export default function Reporting() {
   // Default project: the last-used one (localStorage), else the biggest project.
   useEffect(() => {
     if (proj || !projects.length) return;
+    // Deep link (job context column → "project Reports"): ?project=<name> wins
+    // over the saved convenience pref.
+    const fromUrl =
+      (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("project")) || "";
+    if (fromUrl && projects.some((p) => p.name === fromUrl)) {
+      localStorage.setItem(PREF_KEY, fromUrl);
+      return setProj(fromUrl);
+    }
     const saved = (typeof localStorage !== "undefined" && localStorage.getItem(PREF_KEY)) || "";
     if (saved && projects.some((p) => p.name === saved)) return setProj(saved);
     const biggest = [...projects].sort((a, b) => b.job_count - a.job_count || b.updated_at.localeCompare(a.updated_at))[0];
@@ -190,32 +199,9 @@ export default function Reporting() {
 
   return (
     <div className="min-h-screen bg-zinc-950">
-      {/* ── top bar (the mockup: brand · crumb · surface tag · live · board →) ── */}
-      <header className="sticky top-0 z-20 border-b border-zinc-800/75 bg-zinc-950/85 backdrop-blur">
-        <div className="mx-auto flex max-w-[1240px] items-center gap-3 px-4 py-2.5">
-          <img src="/dokkaebi-logo.png" alt="DOKKAEBI" className="h-8 w-auto" />
-          <span className="text-[11.5px] text-zinc-600">
-            / <b className="font-semibold text-zinc-300">Reporting</b>
-          </span>
-          <span className="hidden rounded-md border border-cyan-400/40 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-cyan-300 sm:inline">
-            dedicated surface · separate from the board
-          </span>
-          <div className="ml-auto flex items-center gap-3 text-xs text-zinc-400">
-            <span className="hidden items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 sm:inline-flex">
-              <span className="h-[7px] w-[7px] animate-pulse rounded-full bg-emerald-400" />
-              live
-            </span>
-            <UserCluster me={me} />
-            <Link
-              href="/"
-              title="back to the work board"
-              className="rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-[12.5px] font-semibold text-zinc-300 hover:border-zinc-600 hover:text-zinc-100"
-            >
-              board →
-            </Link>
-          </div>
-        </div>
-      </header>
+      {/* ── Unified surface bar (nav-unification phase 1) — Board is one
+          click on the app rail; MCP tokens / admin / log off live there too ── */}
+      <SurfaceBar title="Reports" right={<LivePill />} />
 
       {/* ── dashboard: left projects & work · right the report feed ── */}
       <div className="mx-auto grid max-w-[1240px] grid-cols-1 items-start gap-5.5 px-4 pb-24 pt-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(340px,1fr)]">
@@ -226,9 +212,9 @@ export default function Reporting() {
             <span className="text-[12px] text-zinc-600">per-project reporting · no per-card digest</span>
             <button
               onClick={() => setWinOpen(true)}
-              className="ml-auto rounded-lg border border-cyan-400/50 bg-gradient-to-b from-cyan-800 to-cyan-700 px-3.5 py-2 text-[12.5px] font-semibold text-cyan-50 shadow-[0_4px_18px_rgba(34,211,238,.18)] hover:brightness-110"
+              className="ml-auto flex items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-gradient-to-b from-cyan-800 to-cyan-700 px-3.5 py-2 text-[12.5px] font-semibold text-cyan-50 shadow-[0_4px_18px_rgba(34,211,238,.18)] hover:brightness-110"
             >
-              ✦&nbsp; AI summary report
+              <Icon name="sparkles" size={13} /> AI summary report
             </button>
           </div>
 
@@ -398,7 +384,7 @@ export default function Reporting() {
                 className="rounded-md border border-zinc-600 px-2 py-0.5 text-[10.5px] text-zinc-300 hover:border-cyan-400/60 hover:text-cyan-200 disabled:cursor-not-allowed disabled:opacity-45"
                 onClick={() => pdfRef.current?.print()}
               >
-                🖨 print / PDF
+                <span className="inline-flex items-center gap-1.5"><Icon name="print" size={12} /> print / PDF</span>
               </button>
             </div>
           </div>

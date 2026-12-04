@@ -84,6 +84,20 @@ def member_view(mm: m.ProjectMember) -> dict:
     }
 
 
+def _members_with_owner(db: Session, p: m.Project) -> list[dict]:
+    """member_view list with the owner always present (first).
+
+    The creator is pinned as owner by design (create_project), but projects
+    created before that rule landed have no owner member row at all — the
+    "shared with" surface (grid bucket pips, the project-detail card) would
+    then be missing the owner. Synthesize it from created_by instead of
+    backfilling data."""
+    out = [member_view(mm) for mm in _members_for(db, p.id)]
+    if not any(x["role"] == "owner" for x in out) and p.created_by:
+        out.insert(0, {"username": p.created_by, "role": "owner", "granted_by": p.created_by, "granted_at": p.created_at})
+    return out
+
+
 def _summary_meta(s: m.ProjectSummary) -> dict:
     return {
         "id": s.id,
@@ -122,7 +136,6 @@ def list_projects(db: Session, user: m.User) -> list[dict]:
     so the canvas can route every circle to the right board."""
     out: list[dict] = []
     for p in db.scalars(select(m.Project).where(m.Project.owner_id == user.id).order_by(m.Project.name.asc())).all():
-        mems = _members_for(db, p.id)
         out.append(
             {
                 "name": p.name,
@@ -131,7 +144,7 @@ def list_projects(db: Session, user: m.User) -> list[dict]:
                 "goal_set_by": p.goal_set_by,
                 "goal_set_at": p.goal_set_at,
                 "work_type_allow": p.work_type_allow,
-                "members": [{"username": mm.username, "role": mm.role, "granted_at": mm.granted_at} for mm in mems],
+                "members": [{"username": mm["username"], "role": mm["role"], "granted_at": mm["granted_at"]} for mm in _members_with_owner(db, p)],
                 "archived": p.archived,
                 "archived_by": p.archived_by,
                 "archived_at": p.archived_at,
@@ -214,7 +227,7 @@ def project_view(db: Session, user: m.User, p: m.Project) -> dict:
         "goal_history": p.goal_history or [],
         "rename_history": p.rename_history or [],
         "work_type_allow": p.work_type_allow,
-        "members": [member_view(mm) for mm in _members_for(db, p.id)],
+        "members": _members_with_owner(db, p),
         "archived": p.archived,
         "archived_by": p.archived_by,
         "archived_at": p.archived_at,

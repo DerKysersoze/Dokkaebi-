@@ -15,6 +15,7 @@
 import { useEffect, useState } from "react";
 import type { AiSummaryRequestResult, ProjectListItem } from "../../lib/api";
 import { api } from "../../lib/api";
+import { Icon } from "../chrome/icons";
 
 const H = 3600 * 1000;
 
@@ -110,11 +111,11 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
   function stepNode(icon: string, ghost = false) {
     return (
       <span
-        className={`relative z-[2] flex h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border text-[14px] ${
+        className={`relative z-[2] flex h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border ${
           ghost ? "border-dashed border-zinc-800 bg-transparent text-zinc-600" : "border-zinc-800 bg-zinc-950/70 text-zinc-400"
         }`}
       >
-        {icon}
+        <Icon name={icon} size={15} />
       </span>
     );
   }
@@ -146,8 +147,8 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
       >
         {/* head */}
         <div className="flex items-center gap-2.5 border-b border-zinc-800/75 p-[15px]">
-          <span className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-cyan-400/40 bg-gradient-to-br from-cyan-900 to-zinc-950 text-[15px] text-cyan-100">
-            ✦
+          <span className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-cyan-400/40 bg-gradient-to-br from-cyan-900 to-zinc-950 text-cyan-100">
+            <Icon name="sparkles" size={16} />
           </span>
           <div>
             <h3 className="text-[15px] font-bold text-zinc-100">AI summary report</h3>
@@ -157,10 +158,11 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
           </div>
           <button
             title="close (Esc)"
+            aria-label="Close"
             onClick={onClose}
             className="ml-auto grid h-7 w-7 place-items-center rounded-lg text-zinc-600 hover:bg-zinc-900 hover:text-zinc-100"
           >
-            ✕
+            <Icon name="x" size={14} />
           </button>
         </div>
 
@@ -225,13 +227,13 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
             <div className="flex flex-col gap-1.5">
               <label className="text-[10px] font-semibold uppercase tracking-wide text-zinc-600">template</label>
               <div
-                title="custom MD template — wired, disabled (admin area · shared with skill-sets · its own MD)"
+                title="custom MD template — coming soon (admin area · shared with skill-sets · its own MD)"
                 className="flex min-w-[150px] cursor-not-allowed items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-[12.5px] text-zinc-300 opacity-60"
               >
-                🔒 standard · dokkaebi default <span className="ml-auto text-[10px] text-zinc-600">▾</span>
+                <Icon name="lock" size={13} className="text-zinc-400" /> standard · dokkaebi default <span className="ml-auto text-[10px] text-zinc-600">▾</span>
               </div>
               <span className="flex max-w-[230px] items-center gap-1 text-[10px] leading-relaxed text-zinc-600">
-                custom MD — <b className="font-semibold text-amber-300">wired, disabled</b> · admin area · shared with skill-sets · its own MD
+                custom MD — <b className="font-semibold text-amber-300">coming soon</b> · admin area · shared with skill-sets · its own MD
               </span>
             </div>
           </div>
@@ -243,7 +245,7 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
             </div>
             <div className="flex flex-col">
               <div className="flex items-start gap-2.5 py-0.5">
-                {stepNode("🐾")}
+                {stepNode("send")}
                 <div className="min-w-0 pt-[3px]">
                   <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-zinc-300">
                     1 · Dokkaebi sends the request {tagNew}
@@ -256,7 +258,7 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
               </div>
               <span className="flex justify-center py-0.5"><span className="h-[13px] w-[2px] bg-zinc-800" /></span>
               <div className="flex items-start gap-2.5 py-0.5">
-                {stepNode("🤖")}
+                {stepNode("bot")}
                 <div className="min-w-0 pt-[3px]">
                   <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-zinc-300">
                     2 · Your MCP agent receives it {tagExisting}
@@ -268,7 +270,7 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
               </div>
               <span className="flex justify-center py-0.5"><span className="h-[13px] w-[2px] bg-zinc-800" /></span>
               <div className="flex items-start gap-2.5 py-0.5">
-                {stepNode("🧠")}
+                {stepNode("sparkles")}
                 <div className="min-w-0 pt-[3px]">
                   <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-zinc-300">
                     3 · LLM summarizes the <b className="text-cyan-100">Ludicrous</b> record {tagExisting}
@@ -280,7 +282,7 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
               </div>
               <span className="flex justify-center py-0.5"><span className="h-[13px] w-[2px] bg-zinc-800" /></span>
               <div className="flex items-start gap-2.5 py-0.5">
-                {stepNode("⧉")}
+                {stepNode("clock")}
                 <div className="min-w-0 pt-[3px]">
                   <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-zinc-300">
                     4 · Session created + logged {tagExisting}
@@ -293,7 +295,7 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
               </div>
               <span className="flex justify-center py-0.5"><span className="h-[13px] w-[2px] bg-zinc-800" /></span>
               <div className="flex items-start gap-2.5 py-0.5">
-                {stepNode("📥")}
+                {stepNode("inbox")}
                 <div className="min-w-0 pt-[3px]">
                   <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-zinc-300">
                     5 · Summary pulled from the log → fed to the dashboard {tagNew}
@@ -306,17 +308,17 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
               <span className="flex justify-center py-0.5"><span className="h-[13px] w-[2px] bg-zinc-800" /></span>
               {/* ghost — wired, disabled (decision 5: later, in the admin area) */}
               <div className="flex items-start gap-2.5 py-0.5">
-                {stepNode("◈", true)}
+                {stepNode("lock", true)}
                 <div className="min-w-0 pt-[3px]">
                   <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-medium text-zinc-600">
                     optional · custom MD template
                     <span className="rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-zinc-600">
-                      wired · disabled
+                      coming soon
                     </span>
                   </div>
                   <div className="mt-px text-[11px] leading-relaxed text-zinc-600">
                     a user-authored markdown shape — lives in the <b className="font-semibold text-zinc-600">admin area, shared with the skill-sets section, as its own MD</b>.
-                    Not explored yet; option present but locked in v1.
+                    The option is present but not enabled yet.
                   </div>
                 </div>
               </div>
@@ -328,10 +330,10 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
                 <span className="h-2.5 w-2.5 rounded-[3px] border border-emerald-500/40 bg-emerald-500/10" /> already in the app
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-[3px] border border-amber-400/40 bg-amber-500/10" /> new in this proposal
+                <span className="h-2.5 w-2.5 rounded-[3px] border border-amber-400/40 bg-amber-500/10" /> new in this release
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-[3px] border border-dashed border-zinc-700 bg-transparent" /> wired · disabled (later)
+                <span className="h-2.5 w-2.5 rounded-[3px] border border-dashed border-zinc-700 bg-transparent" /> coming soon (later release)
               </span>
             </div>
           </div>
@@ -345,8 +347,8 @@ export function ReportWindow({ projects, defaultProject, onClose, onStarted }: P
         {/* foot — async note + actions */}
         <div className="flex items-center gap-2.5 border-t border-zinc-800/75 bg-zinc-950/40 p-[13px]">
           <span className="mr-auto flex max-w-[340px] items-center gap-1.5 text-[11px] leading-relaxed text-zinc-600">
-            <span className="flex h-[15px] w-[15px] flex-none items-center justify-center rounded-full border border-cyan-400/40 bg-cyan-400/10 text-[9px] text-cyan-100">
-              ◷
+            <span className="flex h-[15px] w-[15px] flex-none items-center justify-center rounded-full border border-cyan-400/40 bg-cyan-400/10 text-cyan-100">
+              <Icon name="clock" size={9} />
             </span>
             async — start it and keep working; the feed goes live and the summary arrives on completion
           </span>

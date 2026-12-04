@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { SettingRow } from "../../lib/api";
 import { loadSwarm, saveSwarm, type SwarmView } from "../../lib/swarm";
+import { applyTheme, type AppTheme } from "../../lib/theme";
 import { inputCls, NumField, SectionError, SetRow, SourceChip, Tier, Toggle } from "./ui";
 
 export function YouSettingsPanel({
@@ -28,21 +29,34 @@ export function YouSettingsPanel({
 
   return (
     <>
-      <section id="board" className="mb-7 scroll-mt-6">
+      <section id="board" className="mb-7 scroll-mt-20">
         <div className="mb-1 flex items-center gap-2.5">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">Board & display</span>
           <Tier kind="you" />
         </div>
         <h2 className="mt-1 mb-3 text-[15px] font-semibold text-zinc-100">How the board opens for you — remembered between logins</h2>
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 py-1">
-          <SetRow title="Swarm surface" desc="How the work board opens: the new grid (approved mockup-C style, default), the swarm circles, or the classic board. Per-browser — applies at the next board open.">
+          <SetRow title="Theme" desc="Color scheme for the whole app — Dark (neutral gray, default) or Slate (cool blue-gray). Yours; remembered on the server. Applies immediately and at every login.">
+            <select
+              value={String(myBy.app_theme?.value ?? "dark")}
+              onChange={(e) => {
+                applyTheme(e.target.value as AppTheme); // live switch — no reload needed
+                putMine("app_theme", e.target.value);
+              }}
+              className={inputCls}
+            >
+              <option value="dark">dark</option>
+              <option value="slate">slate</option>
+            </select>
+            <SourceChip row={myBy.app_theme} />
+          </SetRow>
+          <SetRow title="Board surface" desc="How the work board opens: the grid (bucket/minicard view, default) or the classic board. Per-browser — applies at the next board open.">
             <select
               value={surface}
               onChange={(e) => changeSurface(e.target.value as SwarmView)}
               className={inputCls}
             >
-              <option value="grid">grid (new · default)</option>
-              <option value="swarm">swarm (circles)</option>
+              <option value="grid">grid (default)</option>
               <option value="board">board (classic)</option>
             </select>
           </SetRow>
@@ -74,13 +88,14 @@ export function YouSettingsPanel({
             <SourceChip row={myBy.sessions_strip_limit} />
           </SetRow>
         </div>
+        <SectionError msg={err["app_theme"]} />
         <SectionError msg={err["board_default_filter"]} />
         <SectionError msg={err["board_group_by_workflow"]} />
         <SectionError msg={err["sessions_strip_visible"]} />
         <SectionError msg={err["sessions_strip_limit"]} />
       </section>
 
-      <section id="digest-pref" className="mb-7 scroll-mt-6">
+      <section id="digest-pref" className="mb-7 scroll-mt-20">
         <div className="mb-1 flex items-center gap-2.5">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">Digest preference</span>
           <Tier kind="you" />

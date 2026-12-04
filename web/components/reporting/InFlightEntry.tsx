@@ -18,6 +18,7 @@
  */
 import type { JobDetail, ReportFeedEntry } from "../../lib/api";
 import { ago } from "../ui";
+import { Icon } from "../chrome/icons";
 
 type Props = {
   entry: ReportFeedEntry;
@@ -97,7 +98,7 @@ export function InFlightEntry({ entry, job, agentName, flash }: Props) {
       {/* provenance — agent · model · session (the job id is the "session" here) */}
       <div className="mb-3 flex flex-wrap gap-1.5">
         <span className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-[2.5px] text-[10px] text-zinc-500">
-          🧠 <b className="font-semibold text-cyan-100">{agent}</b> · your MCP agent
+          <Icon name="bot" size={11} /> <b className="font-semibold text-cyan-100">{agent}</b> · your MCP agent
         </span>
         <span className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-[2.5px] text-[10px] text-zinc-500">
           model <b className="font-semibold text-zinc-300">{model}</b>
@@ -125,7 +126,7 @@ export function InFlightEntry({ entry, job, agentName, flash }: Props) {
         </span>
       </div>
       <div className="mt-2.5 flex items-center gap-1.5 text-[10.5px] text-zinc-600">
-        🔒 producing job is scoped to this surface — it will not appear on the work board
+        <Icon name="lock" size={10} className="inline -mt-px" /> producing job is scoped to this surface — it will not appear on the work board
       </div>
     </div>
   );

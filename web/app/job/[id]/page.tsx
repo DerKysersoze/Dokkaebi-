@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { api, setToken, token, type Context, type JobDetail as JobData, type MCPSession } from "../../../lib/api";
+import { useParams, useRouter } from "next/navigation";
+import { api, setToken, token, type Context, type Job as JobBase, type JobDetail as JobData, type MCPSession, type ReportFeedEntry } from "../../../lib/api";
 import { Bar, CodeBadge, Md, ProviderTag, STATUS, ago, useLive } from "../../../components/ui";
 import { useShell } from "../../../components/AppShell";
-import { UserCluster } from "../../../components/UserCluster";
+import { Crumb, SurfaceBar, type SurfaceOpt } from "../../../components/chrome/SurfaceBar";
 import { derivePhases, type Phase } from "../../../lib/phases";
 import { Inspector } from "../../../components/job/Inspector";
 import { Stepper } from "../../../components/job/Stepper";
@@ -29,6 +29,185 @@ function Empty({ children }: { children: React.ReactNode }) {
   );
 }
 
+/* ── Phase 3 context column (D4) — the approved mockup jobside
+   (docs/mockups/nav-unification/render.js mountJobSide): Details · Work log ·
+   MCP session · related work (top 5, clickable) · project Reports. ── */
+function KV({ k, v }: { k: string; v: React.ReactNode }) {
+  return (
+    <div className="flex items-baseline gap-2">
+      <span className="w-20 shrink-0 text-[11px] text-zinc-600">{k}</span>
+      <span className="min-w-0 flex-1 text-[12px] text-zinc-300">{v}</span>
+    </div>
+  );
+}
+
+function SidePanel({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{title}</span>
+        {right}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function JobSide({
+  job,
+  byType,
+  related,
+  sess,
+  feed,
+  feedErr,
+  onOpenJob,
+  onReports,
+}: {
+  job: JobData;
+  byType: Record<string, number>;
+  related: JobBase[];
+  sess: MCPSession | null;
+  feed: ReportFeedEntry[] | null;
+  feedErr: string;
+  onOpenJob: (id: string) => void;
+  onReports: (project: string) => void;
+}) {
+  const st = STATUS[job.status] || STATUS.paused;
+  const evTotal = Object.values(byType).reduce((a, b) => a + b, 0);
+  const proj = job.project;
+  return (
+    <aside className="flex min-w-0 flex-col gap-3.5 lg:sticky lg:top-[64px]">
+      <SidePanel title="Details">
+        <div className="grid gap-1.5">
+          <KV
+            k="status"
+            v={
+              <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-px text-[10.5px] font-semibold ${st.ring} ${st.text}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+                {job.status}
+              </span>
+            }
+          />
+          <KV k="project" v={proj ? <span className="text-zinc-200">{proj}</span> : <span className="text-zinc-500">unsorted</span>} />
+          <KV k="agent" v={job.agent.name} />
+          <KV k="work type" v={job.work_type || "—"} />
+          <KV k="job" v={<span className="font-mono text-[11px]">#{job.id.slice(0, 8)}</span>} />
+          <KV k="created" v={ago(job.created_at)} />
+          <KV k="updated" v={ago(job.updated_at)} />
+          <KV k="tokens in" v={(job.tokens_in || 0).toLocaleString()} />
+          <KV k="cost" v={`$${(job.cost_usd || 0).toFixed(2)}`} />
+        </div>
+      </SidePanel>
+
+      <SidePanel title="Work log">
+        {evTotal > 0 ? (
+          <>
+            <div className="grid gap-1.5">
+              {Object.keys(byType)
+                .sort()
+                .map((t) => (
+                  <KV key={t} k={t} v={String(byType[t])} />
+                ))}
+            </div>
+            <div className="mt-2.5 text-[11px] text-zinc-600">full log in the main column</div>
+          </>
+        ) : (
+          <div className="text-[11.5px] leading-relaxed text-zinc-600">No events archived for this job.</div>
+        )}
+      </SidePanel>
+
+      <SidePanel title="MCP session">
+        {sess ? (
+          <div className="grid gap-1.5">
+            <KV k="client" v={sess.client_name || "MCP client"} />
+            <KV k="transport" v={sess.transport + (sess.client_version ? ` · v${sess.client_version}` : "")} />
+            <KV
+              k="state"
+              v={
+                sess.ended_at ? (
+                  <span className="text-zinc-400">ended</span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-px text-[10.5px] font-semibold text-emerald-300">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                    live
+                  </span>
+                )
+              }
+            />
+            <KV k="calls" v={`${sess.tool_calls}${sess.errors ? ` · ${sess.errors} err` : ""}`} />
+            <KV k="last active" v={ago(sess.last_activity_at || sess.started_at)} />
+          </div>
+        ) : (
+          <div className="text-[11.5px] leading-relaxed text-zinc-600">No MCP session linked to this job.</div>
+        )}
+      </SidePanel>
+
+      <SidePanel title={proj ? `In “${proj}”` : "Also unsorted"}>
+        {related.length ? (
+          <div className="space-y-1">
+            {related.map((x) => {
+              const xs = STATUS[x.status] || STATUS.paused;
+              return (
+                <button
+                  key={x.id}
+                  onClick={() => onOpenJob(x.id)}
+                  title={`Open job #${x.id.slice(0, 8)}`}
+                  className="flex w-full items-center gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/40 px-2.5 py-1.5 text-left hover:border-zinc-600 hover:bg-zinc-900"
+                >
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${xs.dot}`} />
+                  <span className="min-w-0 flex-1 truncate text-[12px] text-zinc-200">{x.task}</span>
+                  <span className="shrink-0 text-[10px] text-zinc-600">{ago(x.updated_at)}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-[11.5px] leading-relaxed text-zinc-600">no other work here yet</div>
+        )}
+      </SidePanel>
+
+      {proj && (
+        <SidePanel
+          title="Reports"
+          right={
+            <button onClick={() => onReports(proj)} className="text-[10.5px] font-medium text-sky-300 hover:text-sky-200">
+              Reports →
+            </button>
+          }
+        >
+          {feed === null ? (
+            <div className="text-[11.5px] text-zinc-600">loading…</div>
+          ) : feed.length ? (
+            <div className="space-y-1">
+              {feed.slice(0, 5).map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => onReports(proj)}
+                  title="Open in the Reports area"
+                  className="flex w-full items-start gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/40 px-2.5 py-1.5 text-left hover:border-zinc-600 hover:bg-zinc-900"
+                >
+                  <span
+                    className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
+                      f.state === "fed" ? "bg-emerald-400" : f.state === "failed" ? "bg-rose-400" : "bg-amber-400"
+                    }`}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-[12px] text-zinc-200">{f.headline || "summary in flight…"}</span>
+                  <span className="shrink-0 text-[10px] text-zinc-600">{ago(f.fed_at || f.created_at)}</span>
+                </button>
+              ))}
+              <div className="mt-1 text-[10.5px] text-zinc-600">scope: {proj}</div>
+            </div>
+          ) : (
+            <div className="text-[11.5px] leading-relaxed text-zinc-600">
+              {feedErr ? `feed unavailable — ${feedErr}` : "No reports for this project yet — start one from Reports."}
+            </div>
+          )}
+        </SidePanel>
+      )}
+    </aside>
+  );
+}
+
 export default function JobDetail() {
   const { id } = useParams<{ id: string }>();
   const [job, setJob] = useState<JobData | null>(null);
@@ -44,7 +223,19 @@ export default function JobDetail() {
   const [selected, setSelected] = useState<string | null>(null); // null → default (last phase)
   const [mcpSessions, setMcpSessions] = useState<MCPSession[]>([]); // auto connection log, display-only
   const inspRef = useRef<HTMLDivElement>(null);
-  const { me } = useShell(); // header user cluster (⚙ admin + log off)
+  const router = useRouter();
+  const { view, setView } = useShell(); // surface back-switch — the highlight follows the shell's view
+
+  // the surface switch is the way back into the board (no dead end): it lands on
+  // the surface the user had open (the shell's `view` pref — single source of truth)
+  const SURFACES: SurfaceOpt[] = [
+    { value: "grid", label: "grid", icon: "grid" },
+    { value: "board", label: "board", icon: "kanban" },
+  ];
+  function backToSurface(v: string) {
+    setView(v as "grid" | "board");
+    router.push("/");
+  }
 
   useEffect(() => {
     api
@@ -52,6 +243,42 @@ export default function JobDetail() {
       .then((r) => setMcpSessions(r.sessions))
       .catch(() => {}); // never block the job page on the sessions panel
   }, []);
+
+  // Phase 3 context column (D4): related work (the board's job list) + the
+  // project's report feed. Both fire-and-forget — the job detail never blocks.
+  const [allJobs, setAllJobs] = useState<JobBase[] | null>(null);
+  const [feed, setFeed] = useState<ReportFeedEntry[] | null>(null);
+  const [feedErr, setFeedErr] = useState("");
+
+  useEffect(() => {
+    api
+      .jobs()
+      .then((r) => setAllJobs(r.jobs))
+      .catch(() => {}); // related work is context, never a blocker
+  }, []);
+
+  useEffect(() => {
+    if (!job) return;
+    if (!job.project) {
+      setFeed([]);
+      return;
+    }
+    let live = true;
+    setFeed(null);
+    setFeedErr("");
+    api
+      .reportFeed(job.project, 50)
+      .then((r) => live && setFeed(r.feed))
+      .catch((e) => {
+        if (live) {
+          setFeedErr(e?.message || String(e));
+          setFeed([]);
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [job?.id, job?.project]);
 
   // P2 conversation lane: mirrored turns form their own leading phase; work-shape
   // phases are derived from the non-message events only (derivePhases filters to match).
@@ -105,6 +332,20 @@ export default function JobDetail() {
       </main>
     );
 
+  // Phase 3 context column (D4) — derived context data
+  const byType = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const e of job?.events || []) m[e.type || "event"] = (m[e.type || "event"] || 0) + 1;
+    return m;
+  }, [job]);
+  const related = useMemo(() => {
+    if (!job || !allJobs) return [] as JobBase[];
+    return allJobs
+      .filter((x) => x.id !== job.id && (job.project ? x.project === job.project : !x.project))
+      .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")))
+      .slice(0, 5);
+  }, [job, allJobs]);
+
   if (!job) return <main className="py-16 text-center text-sm text-zinc-500">loading…</main>;
 
   const st = STATUS[job.status] || STATUS.paused;
@@ -152,13 +393,33 @@ export default function JobDetail() {
   const artifactFile = (artifactDiff.match(/^diff --git a\/\S+ b\/(\S+)/m) || [])[1] || "";
 
   return (
-    <main className="w-full px-4 pb-16">
-      {/* ================= header ================= */}
-      <header className="border-b border-zinc-800/80 py-4">
-        <div className="flex items-center justify-between gap-3">
-          <Link href="/" className="text-xs text-zinc-500 hover:text-zinc-300">
-            ← board
+    <div className="w-full">
+      {/* Unified surface bar (nav-unification phase 1) — Board + the job's
+          project + the surface back-switch. MCP tokens / admin / log off live
+          on the app rail now. */}
+      <SurfaceBar
+        title={
+          <Link href="/" className="text-inherit transition-colors hover:text-zinc-300" title="Board — all projects">
+            Board
           </Link>
+        }
+        crumb={job.project ? <Crumb name={job.project} /> : undefined}
+        surfaces={SURFACES}
+        active={view}
+        onSurface={backToSurface}
+      />
+      <main className="w-full px-4 pb-16">
+        {/* ================= job header ================= */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${st.ring} ${st.text}`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${st.dot} ${job.status === "active" ? "animate-pulse" : ""}`} />
+              {job.status}
+            </span>
+            <h1 className="max-w-4xl text-lg font-semibold leading-snug text-zinc-100">{job.task}</h1>
+          </div>
           <div className="flex items-center gap-2">
             <span className="font-mono text-[11px] text-zinc-600">{job.id.slice(0, 8)}…{job.id.slice(-4)}</span>
             {jobLink && (
@@ -168,20 +429,7 @@ export default function JobDetail() {
                 className="rounded-lg border border-zinc-800 bg-transparent px-2.5 py-1 text-[11px] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
               />
             )}
-            {/* ⚙ admin + log off — the same shared cluster as the board (decision 1) */}
-            <span className="mx-1 h-4 w-px bg-zinc-800" aria-hidden />
-            <UserCluster me={me} />
           </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${st.ring} ${st.text}`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${st.dot} ${job.status === "active" ? "animate-pulse" : ""}`} />
-            {job.status}
-          </span>
-          <h1 className="max-w-4xl text-lg font-semibold leading-snug text-zinc-100">{job.task}</h1>
         </div>
 
         <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-zinc-500">
@@ -213,10 +461,9 @@ export default function JobDetail() {
         <div className="mt-3 max-w-md">
           <Bar value={job.progress} active={job.status === "active" || job.status === "handoff"} />
         </div>
-      </header>
 
-      {/* ================= stepper + inspector ================= */}
-      <div className="mt-5 grid grid-cols-1 items-start gap-4 lg:grid-cols-[330px_1fr]">
+      {/* ================= stepper + inspector + context (D4) ================= */}
+      <div className="mt-5 grid grid-cols-1 items-start gap-4 lg:grid-cols-[300px_minmax(0,1fr)_300px]">
         <div className="space-y-3">
           <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 px-3.5 py-3.5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
@@ -272,9 +519,21 @@ export default function JobDetail() {
           </div>
         </div>
 
-        <div ref={inspRef} className="scroll-mt-4">
+        <div ref={inspRef} className="scroll-mt-20">
           <Inspector phases={phases} events={job.events} selected={sel} onSelect={selectPhase} task={job.task} />
         </div>
+
+        {/* context column — the approved mockup jobside (sticky under the surface bar) */}
+        <JobSide
+          job={job}
+          byType={byType}
+          related={related}
+          sess={mcpSessions.find((x) => x.first_job_id === job.id) || null}
+          feed={feed}
+          feedErr={feedErr}
+          onOpenJob={(id) => router.push("/job/" + id)}
+          onReports={(project) => router.push("/reporting?project=" + encodeURIComponent(project))}
+        />
       </div>
 
       {/* ================= deliverables & review ================= */}
@@ -533,20 +792,10 @@ export default function JobDetail() {
 
       <div className="mt-7 border-t border-zinc-800/80 pt-3.5 text-[11px] leading-relaxed text-zinc-600">
         Phases are derived from the event log (type + position); structured facts are read from each event's{" "}
-        <code>data</code> payload. Job {job.id} · {job.events.length} events · last update {ago(job.updated_at)}.
-        {(() => {
-          const s = mcpSessions.find((x) => x.first_job_id === job.id);
-          if (!s) return null;
-          return (
-            <>
-              <br />
-              recorded via Dokkaebi MCP — {s.client_name || "MCP client"} {s.client_version} ({s.transport}) · {new Date(s.started_at).toLocaleString()} →{" "}
-              {s.ended_at ? new Date(s.ended_at).toLocaleString() : "still connected"} · {s.tool_calls} tool calls
-              {s.errors > 0 ? ` (${s.errors} errors)` : ""}
-            </>
-          );
-        })()}
+        <code>data</code> payload. Job {job.id} · {job.events.length} events · last update {ago(job.updated_at)}. The MCP
+        session that recorded this job is in the context column (right).
       </div>
-    </main>
+      </main>
+    </div>
   );
 }

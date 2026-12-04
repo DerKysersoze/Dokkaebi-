@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, Job, Member, Project, ProjectLevel, ProjectSummary, ProjectSummaryMeta, ProjectWindow } from "../../lib/api";
 import { WORKFLOW_META, TONE_COLOR } from "../../lib/workflows";
 import { ago, Md, STATUS } from "../ui";
+import { Icon } from "../chrome/icons";
 
 const LENS_MS: Record<ProjectWindow, number> = {
   "1h": 3_600_000,
@@ -258,8 +259,8 @@ export function SwarmCard({
           </div>
           <span className="ml-auto flex items-center gap-3">
             <Pips members={p?.members || []} size="md" />
-            <button onClick={onClose} title="close (Esc)" className="rounded-md px-2 py-0.5 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200">
-              ✕
+            <button onClick={onClose} title="close (Esc)" aria-label="Close" className="rounded-md px-2 py-0.5 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200">
+              <Icon name="x" size={13} />
             </button>
           </span>
         </div>
@@ -274,9 +275,9 @@ export function SwarmCard({
               {p?.goal && (
                 <span
                   className="flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-px text-[10px] font-medium text-emerald-300"
-                  title="only a human can set or change the goal (docs/project-swarm.md)"
+                  title="only a human can set or change the goal"
                 >
-                  ⛨ human-approved
+                  <Icon name="shield" size={11} /> human-approved
                 </span>
               )}
               <span className="ml-auto flex items-center gap-1.5">

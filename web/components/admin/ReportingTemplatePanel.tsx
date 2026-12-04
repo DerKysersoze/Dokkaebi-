@@ -1,4 +1,5 @@
 import { Tier } from "./ui";
+import { Icon } from "../chrome/icons";
 
 /**
  * /admin → Reporting template (docs/reporting-area-plan.md, decision 5 —
@@ -16,38 +17,36 @@ import { Tier } from "./ui";
  */
 export function ReportingTemplatePanel({ isAdmin }: { isAdmin: boolean }) {
   return (
-    <section id="reporting-template" className="mb-7 scroll-mt-6">
+    <section id="reporting-template" className="mb-7 scroll-mt-20">
       <div className="mb-1 flex flex-wrap items-center gap-2.5">
         <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">Reporting template</span>
         <Tier kind="admin" />
         <span
-          title="decision 5 (docs/reporting-area-plan.md): wired, disabled — a later phase builds the editor"
+          title="Coming soon — the editor for this template ships in a later release"
           className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-px text-[9.5px] font-bold uppercase tracking-wider text-amber-300"
         >
-          wired · disabled
+          coming soon
         </span>
       </div>
       <h2 className="mt-1 mb-3 text-[15px] font-semibold text-zinc-100">
-        Custom MD for the AI-summary report — the option is wired, the editor ships in a later phase
+        Custom MD for the AI-summary report — the option is here, the editor ships in a later release
       </h2>
 
       <p className="mb-3 rounded-lg border border-dashed border-zinc-800 px-3 py-2 text-[11.5px] leading-relaxed text-zinc-500">
         When it lands, this becomes a user-authored Markdown document that shapes how the AI-summary report is
         presented — served to the summarizing agent like the skill MD above (its own row, its own revisions), shared
         with the skill-sets section here in admin. The <b className="text-zinc-400">template</b> column on every
-        report-feed row already exists (phase 1) and stores <code className="font-mono text-[10px]">null</code> until
-        then; the report window's 🔒 template picker unlocks in the same release.
+        report-feed row already exists and stores <code className="font-mono text-[10px]">null</code> until
+        then; the report window's template picker (still locked) arrives in the same release.
       </p>
 
       <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4">
         <div className="flex items-center gap-2.5">
-          <span className="text-[16px]" aria-hidden>
-            🔒
-          </span>
+          <Icon name="lock" size={16} className="text-zinc-400" />
           <div>
-            <div className="text-[12.5px] font-semibold text-zinc-300">Template editor — disabled (later phase)</div>
+            <div className="text-[12.5px] font-semibold text-zinc-300">Template editor — coming soon</div>
             <div className="text-[11px] text-zinc-600">
-              custom-MD shaping of the AI-summary report — planned, not built (decision 5: wired, disabled)
+              custom-MD shaping of the AI-summary report — ships in a later release
             </div>
           </div>
         </div>
@@ -63,7 +62,7 @@ export function ReportingTemplatePanel({ isAdmin }: { isAdmin: boolean }) {
             Save as new revision
           </button>
           <span className="text-[11px] text-zinc-600">
-            enables in a later phase — the option is already wired into the report window's template picker
+            arrives in a later release — the option is already in the report window's template picker
           </span>
         </div>
       </div>

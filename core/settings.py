@@ -114,6 +114,21 @@ def _password_policy(v: Any) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- app theme
+# Per-user UI theme (nav-unification DEPLOY_PLAN phase 0, decisions locked
+# 2026-12-03: D2 = per-server). "dark" = the existing neutral zinc look
+# (default); "slate" = cool blue-gray (mockup option C). "ember" (option B)
+# stays a dev-only experiment — intentionally NOT offered here.
+THEMES: tuple[str, ...] = ("dark", "slate")
+
+
+def _theme(v: Any) -> str:
+    if not isinstance(v, str) or v not in THEMES:
+        raise ServiceError(400, f"expected one of: {', '.join(THEMES)}")
+    return v
+
+
+# ---------------------------------------------------------------- digest chain
 def _chain(v: Any) -> str:
     """Deployment digest fallback chain — 'provider:model,provider:model,…'."""
     if not isinstance(v, str):
@@ -131,6 +146,7 @@ def _chain(v: Any) -> str:
 # Ordered (key → validator → env-default) tuples — order drives the console UI.
 
 USER_KEYS: list[tuple[str, Any, Any]] = [
+    ("app_theme", _theme, "dark"),
     ("board_default_filter", _board_filter, ""),
     ("board_group_by_workflow", _bool, False),
     ("sessions_strip_visible", _bool, True),

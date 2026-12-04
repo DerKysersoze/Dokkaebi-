@@ -1,5 +1,6 @@
 import type { SettingRow } from "../../lib/api";
 import { ChainEditor, NumField, SectionError, SetRow, SourceChip, Tier, Toggle } from "./ui";
+import { Icon } from "../chrome/icons";
 
 const DEFAULT_POLICY = { min_length: 8, require_upper: false, require_digit: false, require_symbol: false };
 
@@ -27,7 +28,7 @@ export function DeploymentSettingsPanel({
     <>
       {!isAdmin && (
         <div className="mb-6 flex gap-2.5 rounded-lg border border-violet-400/35 bg-violet-400/[0.07] px-3 py-2.5 text-[12px] leading-relaxed text-violet-200">
-          <span>⚿</span>
+          <Icon name="shield" size={15} className="text-violet-300" />
           <div>
             <b className="text-violet-100">Admin level.</b> Everything below writes <i>deployment-wide</i>, for every workspace. Without the admin role these rows are disabled — values stay readable, saves are blocked with 403 ({" "}
             <code className="font-mono text-[11px]">users.is_admin</code>; promote via <code className="font-mono text-[11px]">scripts/seed.py &lt;user&gt; --admin</code>).
@@ -35,7 +36,7 @@ export function DeploymentSettingsPanel({
         </div>
       )}
 
-      <section id="access" className="mb-7 scroll-mt-6">
+      <section id="access" className="mb-7 scroll-mt-20">
         <div className="mb-1 flex items-center gap-2.5">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">Access & signup</span>
           <Tier kind="admin" />
@@ -48,7 +49,7 @@ export function DeploymentSettingsPanel({
           </SetRow>
           <SetRow
             title="Password policy"
-            desc="Enforced when a password is set, changed, or reset (docs/auth-redesign-plan.md §5.4). Default: min 8 characters, no character-class requirements. Applies at set time only — existing passwords are never re-validated."
+            desc="Enforced when a password is set, changed, or reset. Default: min 8 characters, no character-class requirements. Applies at set time only — existing passwords are never re-validated."
             disabled={!isAdmin}
           >
             <NumField
@@ -76,7 +77,7 @@ export function DeploymentSettingsPanel({
         <SectionError msg={err["password_policy"]} />
       </section>
 
-      <section id="models" className="mb-7 scroll-mt-6">
+      <section id="models" className="mb-7 scroll-mt-20">
         <div className="mb-1 flex items-center gap-2.5">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">Models & digests</span>
           <Tier kind="admin" />
@@ -105,7 +106,7 @@ export function DeploymentSettingsPanel({
         <SectionError msg={err["embed_timeout_seconds"]} />
       </section>
 
-      <section id="sessions-behavior" className="mb-7 scroll-mt-6">
+      <section id="sessions-behavior" className="mb-7 scroll-mt-20">
         <div className="mb-1 flex items-center gap-2.5">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">Session behavior</span>
           <Tier kind="admin" />
@@ -130,7 +131,7 @@ export function DeploymentSettingsPanel({
           session + MCP tokens do not expire; the env DOKKAEBI_TOKEN_TTL_SECONDS
           remains solely as the Option B agent-token TTL default. */}
 
-      <section id="storage" className="mb-7 scroll-mt-6">
+      <section id="storage" className="mb-7 scroll-mt-20">
         <div className="mb-1 flex items-center gap-2.5">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">Storage & limits</span>
           <Tier kind="admin" />

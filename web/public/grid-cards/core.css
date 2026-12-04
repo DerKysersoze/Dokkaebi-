@@ -1,0 +1,308 @@
+/* ============================================================
+   grid-cards — the approved nav-unification grid surface (engine CSS)
+   (docs/mockups/nav-unification/DEPLOY_PLAN.md, phase 2, decision D1)
+
+   Ported from docs/mockups/nav-unification/shared.css (grid sections) +
+   the app-rail mockup's stage/dock layout.
+
+   SCOPE (Phase-1 lesson — never ship unscoped engine CSS to public/):
+     - engine DOM selectors are scoped under #gcroot (the shell's root)
+     - body-level chrome (toasts, the move-to popover) uses unique gc-*
+       names so it cannot collide with app or Tailwind classes
+   Colors come from the app design tokens (web/app/tokens.css — dark is
+   the default, [data-theme="slate"] remaps them); nothing here
+   re-defines a token. Slate hover/active tints mirror the mockup's
+   "steel" overrides.
+   ============================================================ */
+
+/* ---------- root + base ---------- */
+#gcroot {
+  display: flex; flex-direction: column; height: 100%; min-height: 0;
+  background: var(--bg); color: var(--t2);
+  font: 13.5px/1.55 ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+#gcroot * { box-sizing: border-box; }
+#gcroot a { color: inherit; text-decoration: none; }
+#gcroot button { font: inherit; cursor: pointer; background: none; border: none; color: inherit; }
+#gcroot input, #gcroot select { font: inherit; }
+#gcroot .gc-hidden { display: none !important; }
+#gcroot .gc-grow { flex: 1; }
+#gcroot .gc-tiny { font-size: 11px; }
+#gcroot .gc-muted { color: var(--t4); }
+#gcroot [data-gcjid], #gcroot [data-gcpname] { cursor: pointer; }
+
+/* ---------- icons (injected by /grid-cards/icons.js) ---------- */
+#gcroot .gc-ic, .gc-toast .gc-ic {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+}
+#gcroot .gc-ic svg, .gc-toast .gc-ic svg { display: block; width: 100%; height: 100%; }
+/* size classes cover the body-level chrome too (toasts live on
+   document.body — without these the unsized SVGs fall back to 300x150) */
+#gcroot .gc-ic-12, .gc-toast .gc-ic-12 { width: 12px; height: 12px; }
+#gcroot .gc-ic-14, .gc-toast .gc-ic-14 { width: 14px; height: 14px; }
+#gcroot .gc-ic-15, .gc-toast .gc-ic-15 { width: 15px; height: 15px; }
+#gcroot .gc-ic-18, .gc-toast .gc-ic-18 { width: 18px; height: 18px; }
+
+/* ---------- data toolbar (pinned — the stage scrolls, this bar does not) ---------- */
+#gcroot .gc-databar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: none;
+  padding: 10px 16px; border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-raise);
+}
+#gcroot .gc-search { position: relative; display: flex; align-items: center; }
+#gcroot .gc-search .gc-ic { position: absolute; left: 9px; color: var(--t5); }
+#gcroot .gc-search input {
+  width: 230px; font-size: 12px; color: var(--t2);
+  padding: 6px 10px 6px 30px;
+  background: var(--panel-deep); border: 1px solid var(--border); border-radius: 8px;
+}
+#gcroot .gc-search input:focus { outline: none; box-shadow: var(--focus); }
+
+/* buttons */
+#gcroot .gc-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 12.5px; font-weight: 550; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--panel-deep);
+  color: var(--t2); padding: 6px 12px; white-space: nowrap;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+#gcroot .gc-btn:hover { border-color: var(--border-hi); color: var(--t1); background: var(--panel-solid); }
+#gcroot .gc-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+#gcroot .gc-btn-primary { background: #e4e4e7; color: #09090b; border-color: transparent; font-weight: 650; }
+#gcroot .gc-btn-primary:hover { background: #fff; color: #09090b; border-color: transparent; }
+
+/* segmented control (board switcher) */
+#gcroot .gc-seg {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel-deep);
+}
+#gcroot .gc-seg button {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 550; color: var(--t4);
+  padding: 4px 10px; border-radius: 6px; white-space: nowrap;
+}
+#gcroot .gc-seg button:hover { color: var(--t2); }
+#gcroot .gc-seg button.on { background: #27272a; color: var(--t1); }
+#gcroot .gc-seg button .gc-cnt { font-size: 10.5px; color: var(--t5); font-variant-numeric: tabular-nums; }
+#gcroot .gc-seg button.on .gc-cnt { color: var(--t3); }
+[data-theme="slate"] #gcroot .gc-seg button.on { background: rgba(56, 100, 140, 0.28); }
+
+/* chips / badges */
+#gcroot .gc-chip {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  font-size: 11px; color: var(--t3); border: 1px solid var(--border);
+  background: var(--panel-deep); padding: 2px 8px; border-radius: 6px; white-space: nowrap;
+}
+#gcroot .gc-chip b { color: var(--t1); font-weight: 600; }
+#gcroot .gc-badge {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  font-size: 10px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase;
+  padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border);
+  color: var(--t4); background: var(--panel-deep); white-space: nowrap;
+}
+#gcroot .gc-badge.violet { color: var(--violet); border-color: rgba(167, 139, 250, 0.3); }
+
+/* ---------- stage — fixed-height flex column: dock + canvas each scroll
+   independently; the A–Z rail sits beside the canvas ---------- */
+#gcroot .gc-stage { display: flex; flex: 1 1 auto; min-height: 0; }
+
+/* Incoming dock (unsorted tray) — header pinned, the list scrolls on its own */
+#gcroot .gc-dock {
+  width: 216px; flex: none; display: flex; flex-direction: column; gap: 8px;
+  border-right: 1px solid var(--border-soft); padding-right: 12px; min-height: 0;
+}
+#gcroot .gc-dhead { display: flex; align-items: center; gap: 7px; flex: none; padding: 0 2px; }
+#gcroot .gc-dhead .gc-ic { color: var(--t4); }
+#gcroot .gc-dlabel { font-size: 12px; font-weight: 650; color: var(--t2); }
+#gcroot .gc-dhead .gc-cnt { margin-left: auto; font-size: 10.5px; color: var(--t5); font-variant-numeric: tabular-nums; }
+#gcroot .gc-dlist {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 8px; padding-bottom: 2px;
+}
+
+/* canvas — the board's scroller (position:relative so flashProject can use offsetTop) */
+#gcroot .gc-canvas {
+  flex: 1; min-width: 0; overflow: auto; padding: 14px; position: relative;
+  display: flex; flex-wrap: wrap; gap: 12px; align-content: flex-start;
+  background: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--border-hi) 38%, transparent) 1px, transparent 0) 0 0 / 22px 22px;
+}
+
+/* minicard (job card inside a bucket / the dock) */
+#gcroot .gc-minicard {
+  display: flex; flex-direction: column; gap: 5px;
+  border: 1px solid var(--border); background: var(--panel); border-radius: 9px;
+  padding: 8px 10px;
+}
+#gcroot .gc-minicard:hover { border-color: var(--border-hi); }
+#gcroot .gc-minicard .t {
+  font-size: 11.5px; font-weight: 600; color: var(--t2); line-height: 1.3;
+  display: flex; gap: 6px; align-items: flex-start; min-width: 0;
+}
+#gcroot .gc-minicard .t .gc-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-top: 4px; }
+#gcroot .gc-minicard .m { font-size: 10.5px; color: var(--t5); display: flex; gap: 8px; align-items: center; }
+#gcroot .gc-minicard .m .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#gcroot .gc-dot.em { background: var(--em); }
+#gcroot .gc-dot.sky { background: var(--sky); }
+#gcroot .gc-dot.rose { background: var(--rose); }
+#gcroot .gc-dot.amber { background: var(--amber); }
+#gcroot .gc-dot.violet { background: var(--violet); }
+#gcroot .gc-dot.t4 { background: var(--t4); }
+
+/* project bucket */
+#gcroot .gc-bucket {
+  width: 330px; flex: none;
+  border: 1px solid var(--border); background: rgba(24, 24, 27, 0.35);
+  border-radius: 12px; padding: 10px;
+}
+[data-theme="slate"] #gcroot .gc-bucket { background: rgba(56, 64, 78, 0.22); }
+#gcroot .gc-bhead { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; min-width: 0; }
+#gcroot .gc-bhead .gc-ic { color: var(--t4); flex: none; }
+#gcroot .gc-bhead .gc-pname {
+  font-size: 12.5px; font-weight: 650; color: var(--t1);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+#gcroot .gc-bhead .gc-cnt { font-size: 10.5px; color: var(--t5); font-variant-numeric: tabular-nums; flex: none; }
+#gcroot .gc-bgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+
+/* mutual swarms — violet, dashed, ⇌-less (the layers icon carries it) */
+#gcroot .gc-bucket.mut { border-style: dashed; border-color: rgba(167, 139, 250, 0.55); background: var(--violet-bg); }
+#gcroot .gc-bucket.mut:hover { border-color: rgba(167, 139, 250, 0.85); }
+
+/* full-width strips (pinned / mutuals / Projects section) */
+#gcroot .gc-strip { flex: 1 1 100%; display: flex; flex-direction: column; gap: 9px; }
+#gcroot .gc-striphdr { display: flex; align-items: center; gap: 8px; }
+#gcroot .gc-striphdr .gc-ic { color: var(--t4); }
+#gcroot .gc-favstrip .gc-striphdr .gc-ic { color: var(--sky); }
+#gcroot .gc-striphdr .gc-slabel { font-size: 12px; font-weight: 650; color: var(--t2); }
+#gcroot .gc-striphdr .gc-cnt { font-size: 10.5px; color: var(--t5); font-variant-numeric: tabular-nums; }
+#gcroot .gc-striphdr .chev { display: inline-flex; transition: transform 0.15s; color: var(--t4); }
+#gcroot .gc-striphdr.closed .chev { transform: rotate(90deg); }
+#gcroot .gc-striphdr[data-gccoll] { cursor: pointer; user-select: none; }
+#gcroot .gc-row { display: flex; flex-wrap: wrap; gap: 12px; }
+#gcroot .gc-rowbody.gc-hidden { display: none !important; }
+
+/* collapsible groups (A–Z / activity) */
+#gcroot .gc-group { flex: 1 1 100%; display: flex; flex-direction: column; gap: 9px; margin-bottom: 10px; }
+#gcroot .gc-grouphdr {
+  display: flex; align-items: center; gap: 8px; cursor: pointer;
+  padding: 7px 10px;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--panel-deep);
+}
+#gcroot .gc-grouphdr:hover { border-color: var(--border-hi); background: #17171a; }
+[data-theme="slate"] #gcroot .gc-grouphdr:hover { background: rgba(56, 100, 140, 0.2); }
+#gcroot .gc-grouphdr .chev { display: inline-flex; transition: transform 0.15s; color: var(--t4); }
+#gcroot .gc-grouphdr.closed .chev { transform: rotate(90deg); }
+#gcroot .gc-grouphdr .gc-glabel { font-size: 12px; font-weight: 650; color: var(--t2); }
+#gcroot .gc-grouphdr .gc-cnt { font-size: 10.5px; color: var(--t4); font-variant-numeric: tabular-nums; }
+#gcroot .gc-groupbody.gc-hidden { display: none !important; }
+
+/* pin button */
+#gcroot .gc-pinbtn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 7px; color: var(--t4);
+  border: 1px solid transparent; flex: none;
+}
+#gcroot .gc-pinbtn:hover { color: var(--t1); border-color: var(--border); background: #1c1c20; }
+[data-theme="slate"] #gcroot .gc-pinbtn:hover { background: rgba(56, 100, 140, 0.2); }
+#gcroot .gc-pinbtn.on { color: var(--sky); border-color: rgba(56, 189, 248, 0.4); background: var(--sky-bg); }
+
+/* project actions trigger (deliver / archive / restore) — the bucket's "more" button */
+#gcroot .gc-morebtn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 7px; color: var(--t4);
+  border: 1px solid transparent; flex: none;
+}
+#gcroot .gc-morebtn:hover { color: var(--t1); border-color: var(--border); background: #1c1c20; }
+[data-theme="slate"] #gcroot .gc-morebtn:hover { background: rgba(56, 100, 140, 0.2); }
+
+/* shared-with pips — owner (sky ring) + up to 3 members + "+N"; the header
+   tooltip (set by the engine) names the owner and every member */
+#gcroot .gc-pips { display: inline-flex; align-items: center; flex: none; }
+#gcroot .gc-pip {
+  width: 17px; height: 17px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 9px; font-weight: 700; color: var(--t1); line-height: 1;
+  background: var(--panel-deep); border: 1px solid var(--border);
+  margin-left: -4px;
+}
+#gcroot .gc-pip:first-child { margin-left: 0; }
+#gcroot .gc-pip.owner { border-color: var(--sky); box-shadow: 0 0 0 1px var(--sky); }
+#gcroot .gc-pip.more { background: var(--panel-solid); color: var(--t2); font-size: 8.5px; }
+[data-theme="slate"] #gcroot .gc-pip { background: #1c212b; }
+[data-theme="slate"] #gcroot .gc-pip.more { background: #232a36; }
+
+/* A–Z jump rail */
+#gcroot .gc-azrail {
+  align-self: flex-start; flex: none;
+  display: flex; flex-direction: column; align-items: stretch; gap: 1px;
+  width: 26px; padding: 4px 3px; margin: 14px 8px 14px 2px;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--panel-deep);
+  max-height: 100%; overflow-y: auto;
+}
+#gcroot .gc-azb {
+  font-size: 10.5px; font-weight: 600; color: var(--t4);
+  border-radius: 5px; padding: 2px 0; text-align: center;
+  font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
+}
+#gcroot .gc-azb:hover { color: var(--t1); background: #1c1c20; }
+[data-theme="slate"] #gcroot .gc-azb:hover { background: rgba(56, 100, 140, 0.25); }
+
+/* project-card flash — the “Shared to → card” jump lands here */
+#gcroot .gc-bucket.gc-flash { border-color: var(--sky) !important; animation: gc-bucket-flash 1.1s ease-out 2; }
+@keyframes gc-bucket-flash {
+  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.5); }
+  100% { box-shadow: 0 0 0 12px rgba(56, 189, 248, 0); }
+}
+
+/* move button (on every card) */
+#gcroot .gc-movebtn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0; border-radius: 6px;
+  border: 1px solid transparent; background: transparent; color: var(--t4);
+  cursor: pointer; flex: none;
+  transition: color 0.12s, border-color 0.12s, background 0.12s;
+}
+#gcroot .gc-movebtn:hover, #gcroot .gc-movebtn:focus {
+  color: var(--t1); border-color: var(--border); background: var(--panel-deep); outline: none;
+}
+#gcroot .gc-movebtn .gc-ic { width: 13px; height: 13px; }
+#gcroot .gc-minicard .m .gc-movebtn { margin-left: auto; }
+
+/* new-project inline form (data toolbar) */
+#gcroot .gc-np { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#gcroot .gc-np input {
+  font-size: 12px; color: var(--t2);
+  background: var(--panel-deep); border: 1px solid var(--border); border-radius: 7px;
+  padding: 5px 9px; outline: none;
+}
+#gcroot .gc-np input:focus { border-color: var(--border-hi); box-shadow: var(--focus); }
+#gcroot .gc-np input[name="npname"] { width: 170px; }
+#gcroot .gc-np input[name="npgoal"] { width: 240px; }
+
+/* ============================================================
+   Body-level chrome — unique names, theme-aware via the app tokens
+   ============================================================ */
+
+/* toasts — action feedback */
+#gc-toast-root { position: fixed; right: 14px; bottom: 14px; z-index: 300; display: flex; flex-direction: column; gap: 8px; }
+.gc-toast {
+  display: flex; align-items: center; gap: 8px;
+  background: #1c1c20; border: 1px solid var(--border-hi); border-radius: 10px;
+  color: var(--t1); font-size: 12.5px; font-weight: 550;
+  padding: 9px 13px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  max-width: 360px; animation: gc-toast-in 0.18s ease-out;
+  font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+[data-theme="slate"] .gc-toast { background: #1c212b; }
+.gc-toast .gc-ic { color: var(--t3); }
+.gc-toast.gc-out { opacity: 0; transition: opacity 0.3s; }
+@keyframes gc-toast-in { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+.gc-toast .gc-undo {
+  flex: none; border: 1px solid var(--border-hi); background: transparent; color: var(--t2);
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  border-radius: 7px; padding: 3px 9px; cursor: pointer;
+  font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+.gc-toast .gc-undo:hover { color: var(--t1); background: #232327; }
+[data-theme="slate"] .gc-toast .gc-undo:hover { background: rgba(56, 100, 140, 0.25); }

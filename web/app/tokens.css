@@ -1,0 +1,111 @@
+/* ============================================================
+   Theme tokens — nav-unification DEPLOY_PLAN, phase 0
+   (docs/mockups/nav-unification/DEPLOY_PLAN.md)
+
+   Two user themes (decision D2, locked 2026-12-03):
+     dark   — the existing neutral zinc look (DEFAULT; byte-identical to
+              the app's current appearance — this file changes nothing
+              for dark beyond providing the semantic tokens below)
+     slate  — cool blue-gray (mockup option C "Slate", user palette
+              2026-12-02). Remaps the Tailwind zinc ramp so every
+              existing `*-zinc-*` utility follows the theme
+              automatically (Tailwind v4 utilities resolve their color
+              through `--color-*` custom properties), and carries the
+              semantic tokens for mockup-derived chrome (app rail,
+              surface bar, grid cards, move menu — later phases).
+
+   Applied with `data-theme="slate"` on <html> (web/lib/theme.ts).
+   Dark is the absence of the attribute.
+
+   Ember (mockup option B) stays a DEV-ONLY experiment: the tokens are
+   here for the mockup harnesses, but it is intentionally NOT offered
+   in the UI and has no server setting.
+   ============================================================ */
+
+:root {
+  /* semantic tokens — dark (neutral zinc, the app's current look) */
+  --bg: #09090b;
+  --bg-raise: #18181b;
+  --panel: rgba(24, 24, 27, 0.55);
+  --panel-solid: #141417;
+  --panel-deep: rgba(9, 9, 11, 0.72);
+  --border: #27272a;
+  --border-soft: rgba(39, 39, 42, 0.75);
+  --border-hi: #3f3f46;
+  --t1: #f4f4f5;
+  --t2: #d4d4d8;
+  --t3: #a1a1aa;
+  --t4: #71717a;
+  --t5: #52525b;
+  --em: #34d399;   --em-bg: rgba(16, 185, 129, 0.10);
+  --sky: #38bdf8;  --sky-bg: rgba(56, 189, 248, 0.10);
+  --rose: #fb7185; --rose-bg: rgba(244, 63, 94, 0.10);
+  --violet: #a78bfa; --violet-bg: rgba(167, 139, 250, 0.10);
+  --amber: #fbbf24; --amber-bg: rgba(251, 191, 36, 0.10);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --focus: 0 0 0 2px rgba(56, 189, 248, 0.45);
+}
+
+[data-theme="slate"] {
+  /* Tailwind zinc ramp → the steel family (h≈215–222), mapped 1:1 to the
+     mockup steel tokens (t1…t5, borders, surfaces). Monotonic light→dark:
+     pale steel → light steel → mid steel → dark slate → near-black slate. */
+  --color-zinc-50: #f5f7fa;
+  --color-zinc-100: #eef1f5; /* mockup --t1 */
+  --color-zinc-200: #dfe3e9;
+  --color-zinc-300: #cfd4dc; /* mockup --t2 */
+  --color-zinc-400: #a8aeb9; /* mockup --t3 */
+  --color-zinc-500: #7f8694; /* mockup --t4 */
+  --color-zinc-600: #5a606e; /* mockup --t5 */
+  --color-zinc-700: #454e60; /* mockup --border-hi */
+  --color-zinc-800: #2e3542; /* mockup --border */
+  --color-zinc-900: #171b23; /* mockup --bg-raise */
+  --color-zinc-950: #111419; /* mockup --bg */
+
+  /* semantic tokens — slate */
+  --bg: #111419;
+  --bg-raise: #171b23;
+  --panel: rgba(56, 64, 78, 0.55);
+  --panel-solid: #1c212b;
+  --panel-deep: rgba(10, 12, 17, 0.72);
+  --border: #2e3542;
+  --border-soft: rgba(46, 53, 66, 0.75);
+  --border-hi: #454e60;
+  --t1: #eef1f5;
+  --t2: #cfd4dc;
+  --t3: #a8aeb9;
+  --t4: #7f8694;
+  --t5: #5a606e;
+  /* accent + state colors stay functional in slate (sky reserved for
+     in-flight/handoff; emerald live/done, rose failed, amber attention) */
+  --focus: 0 0 0 2px rgba(56, 189, 248, 0.45);
+}
+
+[data-theme="ember"] {
+  /* dev-only experiment (mockup option B) — not offered in the UI */
+  --bg: #110a0d;
+  --bg-raise: #180d11;
+  --panel: rgba(66, 30, 36, 0.55);
+  --panel-solid: #211216;
+  --panel-deep: rgba(12, 7, 9, 0.72);
+  --border: #402329;
+  --border-soft: rgba(64, 35, 41, 0.75);
+  --border-hi: #5e3740;
+  --t1: #f1eae6;
+  --t2: #dcd0cc;
+  --t3: #b2a2a0;
+  --t4: #8b7978;
+  --t5: #645554;
+  --sky: #c98a6d; /* accent token → clay/terracotta */
+  --sky-bg: rgba(201, 138, 109, 0.12);
+  --amber: #e8b04a;
+  --amber-bg: rgba(232, 176, 74, 0.12);
+  --focus: 0 0 0 2px rgba(201, 138, 109, 0.45);
+}
+
+/* app base chrome follows the theme (dark stays identical to before) */
+[data-theme="slate"] body { background: #111419; color: #cfd4dc; }
+[data-theme="ember"] body { background: #110a0d; color: #dcd0cc; }
+[data-theme="slate"] ::selection { background: rgba(56, 189, 248, 0.25); }
+[data-theme="ember"] ::selection { background: rgba(201, 138, 109, 0.28); }

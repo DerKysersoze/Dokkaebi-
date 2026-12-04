@@ -14,6 +14,7 @@ import type { JobDetail, Me, ProjectListItem, ReportFeedEntry } from "../../lib/
 import { api } from "../../lib/api";
 import { ago } from "../ui";
 import { InFlightEntry } from "./InFlightEntry";
+import { Icon } from "../chrome/icons";
 
 /** The agent's `details` is a free dict ({done, in_progress, next, risks}); be
     generous — render whatever keys exist, in order, with any value type. */
@@ -133,7 +134,7 @@ export function ReportFeed({ project, feed, feedErr, me, flashId, onViewRecord, 
         {/* provenance — agent · model · session */}
         <div className="mb-3 flex flex-wrap gap-1.5">
           <span className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-[2.5px] text-[10px] text-zinc-500">
-            🧠 <b className="font-semibold text-cyan-100">{agent}</b> · your MCP agent
+            <Icon name="bot" size={11} /> <b className="font-semibold text-cyan-100">{agent}</b> · your MCP agent
           </span>
           {e.model && (
             <span className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-[2.5px] text-[10px] text-zinc-500">

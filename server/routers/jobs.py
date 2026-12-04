@@ -87,7 +87,10 @@ def move_job(job_id: str, payload: s.MoveProject, user: AuthUser = Depends(user_
         )
         return {"id": job.id, "project": view["project"], "folder": view["folder"]}
 
-    return _with_session(run)
+    # user=user — move appends no event row ("sorting the board is metadata, not
+    # work"), so the ws tick is the ONLY signal other tabs get; without the wake
+    # the change is invisible to every other client until an unrelated event fires.
+    return _with_session(run, user=user)
 
 
 @router.post("/api/v1/jobs/{job_id}/links/{name}", status_code=201)

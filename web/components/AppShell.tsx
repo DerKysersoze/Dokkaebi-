@@ -12,8 +12,11 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { usePathname, useRouter } from "next/navigation";
 import { api, token, exitViewAs, Folder, Job, MCPSession, Me, ProjectListItem } from "../lib/api";
 import { loadSwarm, saveSwarm, type SwarmView as SwarmMode } from "../lib/swarm";
+import { applyTheme, previewTheme, themeFromSetting } from "../lib/theme";
 import { useLive } from "./ui";
 import { Sidebar } from "./Sidebar";
+import { AppRail } from "./chrome/AppRail";
+import { Icon } from "./chrome/icons";
 
 type Shell = {
   me: Me | null;
@@ -24,7 +27,7 @@ type Shell = {
   folderF: string; // "all" | folder name — the applied filter, defaults to everything
   selected: string | null; // last item actually clicked in the rail (null until then)
   setFolderF: (name: string) => void;
-  view: SwarmMode; // grid (default) | swarm | board surface preference (lifted here: it drives rail visibility)
+  view: SwarmMode; // grid (default) | board surface preference (lifted here: it drives rail visibility)
   setView: (v: SwarmMode) => void;
   refresh: () => Promise<void>;
   err: string;
@@ -45,8 +48,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Standalone surfaces — no folder rail: the Admin console (Proposal B)
   // and the SQL browser (/sql, phpMyAdmin-style table/query tool).
   const isStandalone = pathname.startsWith("/admin") || pathname.startsWith("/sql");
-  // The swarm + grid surfaces are full-bleed: their own unsorted tray replaces
-  // the containers rail, so the rail is hidden on the board page in those modes.
+  // The grid surface is full-bleed: its own unsorted tray replaces the
+  // containers rail, so the rail is hidden on the board page in that mode.
   // grid is the default surface (deployment decision 1, 2026-11-30).
   const [view, setViewState] = useState<SwarmMode>("grid");
   useEffect(() => {
@@ -57,7 +60,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setViewState(v);
     saveSwarm({ view: v });
   }, []);
-  const fullBleed = pathname === "/" && (view === "swarm" || view === "grid");
+  const fullBleed = pathname === "/" && view === "grid";
   const [me, setMe] = useState<Me | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [sessions, setSessions] = useState<MCPSession[]>([]);
@@ -91,6 +94,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     load();
   }, [load]);
+  // Theme (DEPLOY_PLAN phase 0, D2 per-server): the per-user `app_theme`
+  // setting applied after mount (hydration-safe — no attribute in the SSR
+  // HTML); `?theme=` previews without persisting. No setting → dark stands.
+  useEffect(() => {
+    const preview = previewTheme();
+    if (preview) {
+      applyTheme(preview);
+      return;
+    }
+    if (!token()) return;
+    api
+      .mySettings()
+      .then((r) => applyTheme(themeFromSetting(r.settings.find((s) => s.key === "app_theme")?.value)))
+      .catch(() => {}); // dead token / offline — the dark default stands
+  }, []);
   useLive(load, ready && !!token()); // one socket for the whole app
 
   const setFolderF = useCallback(
@@ -121,8 +139,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               EVERY page while the session is the target's read-only view-as. */}
           {me?.viewing_as && (
             <div className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-amber-400/50 bg-amber-950/85 px-4 py-2 backdrop-blur">
-              <span className="text-[12px] font-semibold text-amber-200">
-                👁 You&rsquo;re viewing as &ldquo;{me.username}&rdquo; — read-only mode. Every write is refused (403).
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold text-amber-200">
+                <Icon name="user" size={13} /> You&rsquo;re viewing as &ldquo;{me.username}&rdquo; — read-only mode. Every write is refused (403).
               </span>
               <button
                 onClick={() => exitViewAs()}
@@ -133,6 +151,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
           <div className="flex min-h-0 flex-1">
+            {/* App rail — the persistent left nav (nav-unification phase 1,
+                mockup app-rail v3). /sql keeps its standalone chrome (out of
+                scope); the login screen renders without the rail. */}
+            {!pathname.startsWith("/sql") && <AppRail me={me} />}
             {!isStandalone && !fullBleed && (
               <Sidebar
                 folders={folders}

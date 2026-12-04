@@ -20,13 +20,14 @@ import { UserCluster } from "../../components/UserCluster";
 import { TablesPanel } from "../../components/sql/TablesPanel";
 import { BrowsePanel } from "../../components/sql/BrowsePanel";
 import { QueryPanel } from "../../components/sql/QueryPanel";
+import { Icon } from "../../components/chrome/icons";
 
 type Mode = "browse" | "query";
 
 function ForbiddenPanel() {
   return (
     <div className="mx-auto mt-20 max-w-md rounded-xl border border-amber-500/30 bg-amber-500/5 p-6 text-center">
-      <div className="text-2xl">🔒</div>
+      <div className="flex justify-center text-zinc-500"><Icon name="lock" size={28} /></div>
       <h2 className="mt-2 text-sm font-semibold text-zinc-200">admin role required</h2>
       <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
         The SQL browser sees the whole database across workspaces, so it is limited to the admin tier
@@ -145,7 +146,7 @@ export default function SqlBrowser() {
             dokkaebi / sql · database browser — read-only, admin tier
           </div>
           <h1 className="mt-0.5 flex items-center gap-2.5 text-lg font-bold text-zinc-100">
-            🗄 Database
+            <span className="inline-flex items-center gap-2"><Icon name="database" size={16} /> Database</span>
             <span className="rounded-full border border-zinc-700 bg-zinc-900 px-2 py-px text-[10.5px] font-semibold text-zinc-400">
               SELECT-only · rows capped at 500
             </span>

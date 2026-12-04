@@ -24,7 +24,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api, token, enterViewAs, Me, MCPSession, MCPSessionCall, Overview, SettingRow, InviteCodeView, AdminUserView, ResetOtpTicket, ViewAsTicket, SkillRuleView } from "../../lib/api";
 import { useShell } from "../../components/AppShell";
-import { UserCluster } from "../../components/UserCluster";
+import { SurfaceBar } from "../../components/chrome/SurfaceBar";
+import { Icon, type IconName } from "../../components/chrome/icons";
 import { OverviewPanel } from "../../components/admin/OverviewPanel";
 import { ConnectionsPanel } from "../../components/admin/ConnectionsPanel";
 import { YouSettingsPanel } from "../../components/admin/YouSettingsPanel";
@@ -315,10 +316,10 @@ export default function AdminConsole() {
     return out;
   }, [admBy]);
 
-  function navItem(href: string, icon: string, label: string, count?: string) {
+  function navItem(href: string, icon: IconName, label: string, count?: string) {
     return (
       <Link href={href} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200">
-        <span className="w-4 text-center text-[13px]">{icon}</span>
+        <Icon name={icon} size={15} className="shrink-0 text-zinc-500" />
         {label}
         {count && <span className="ml-auto font-mono text-[10.5px] text-zinc-600">{count}</span>}
       </Link>
@@ -335,51 +336,47 @@ export default function AdminConsole() {
   }
 
   return (
-    <main className="w-full px-4 pb-16">
-      {/* header — same user cluster as the board */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 py-4">
-        <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
-            dokkaebi / admin · console — two tiers of settings, one scroll
-          </div>
-          <h1 className="mt-0.5 flex items-center gap-2.5 text-lg font-bold text-zinc-100">
-            Admin console
-            {isAdmin ? (
-              <span className="rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2 py-px text-[10.5px] font-semibold text-emerald-300">
-                signed in as {me?.username} · administrator
-              </span>
-            ) : (
-              <span className="rounded-full border border-zinc-700 bg-zinc-900 px-2 py-px text-[10.5px] font-semibold text-zinc-400">
-                signed in as {me?.username || "…"} · member — deployment rows read-only
-              </span>
-            )}
-          </h1>
-        </div>
-        <UserCluster me={me} />
-      </header>
+    <div className="w-full">
+      {/* Unified surface bar (nav-unification phase 1) — Board · Reports · Admin
+          + MCP tokens + log off live on the app rail. */}
+      <SurfaceBar
+        title="Admin"
+        right={
+          isAdmin ? (
+            <span className="rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-300">
+              {me?.username || "…"} · administrator
+            </span>
+          ) : (
+            <span className="rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[10.5px] font-semibold text-zinc-400">
+              {me?.username || "…"} · member — deployment rows read-only
+            </span>
+          )
+        }
+      />
 
+      <main className="w-full px-4 pb-16">
       <div className="mt-4 flex items-start gap-6">
-        {/* ── left nav (anchors, one scroll) ── */}
-        <nav className="sticky top-4 hidden w-[210px] shrink-0 space-y-0.5 lg:block">
+        {/* ── left nav (anchors, one scroll — sticky below the surface bar) ── */}
+        <nav className="sticky top-16 hidden w-[210px] shrink-0 space-y-0.5 lg:block">
           {navLabel("console · everyone")}
-          {navItem("#status", "◉", "Status", overview ? "ok" : undefined)}
-          {navItem("#connections", "⇄", "Connections", `${counts.total} · ${counts.live} live`)}
+          {navItem("#status", "activity", "Status", overview ? "ok" : undefined)}
+          {navItem("#connections", "wifi", "Connections", `${counts.total} · ${counts.live} live`)}
 
           {navLabel("you · user-level")}
-          {navItem("#board", "▦", "Board & display")}
-          {navItem("#digest-pref", "✳", "Digest preference")}
+          {navItem("#board", "kanban", "Board & display")}
+          {navItem("#digest-pref", "sparkles", "Digest preference")}
 
           {navLabel("deployment · admin")}
-          {navItem("#invites", "✉", "Invite codes", isAdmin ? String(invites.length) : undefined)}
-          {navItem("#users", "⚇", "Users", isAdmin ? String(users.length) : undefined)}
-          {navItem("#skill-rules", "§", "Skill rules")}
-          {navItem("#access", "⚿", "Access & signup")}
-          {navItem("#models", "✦", "Models & digests")}
-          {navItem("#sessions-behavior", "⏱", "Session behavior")}
-          {navItem("#storage", "▤", "Storage & limits")}
+          {navItem("#invites", "mail", "Invite codes", isAdmin ? String(invites.length) : undefined)}
+          {navItem("#users", "users", "Users", isAdmin ? String(users.length) : undefined)}
+          {navItem("#skill-rules", "shield", "Skill rules")}
+          {navItem("#access", "key", "Access & signup")}
+          {navItem("#models", "sliders", "Models & digests")}
+          {navItem("#sessions-behavior", "clock", "Session behavior")}
+          {navItem("#storage", "database", "Storage & limits")}
 
           <p className="mt-5 rounded-lg border border-dashed border-zinc-800 p-2.5 text-[11px] leading-relaxed text-zinc-600">
-            Reached from the top-right — <b className="text-zinc-400">⚙ admin</b>, before “log off”. You / Deployment rows are two scopes of one{" "}
+            Reached from the app rail — <b className="text-zinc-400">Admin</b>. You / Deployment rows are two scopes of one{" "}
             <code className="font-mono text-[10px]">settings</code> table; saved overrides apply immediately, env stays the ops default.
           </p>
         </nav>
@@ -459,12 +456,13 @@ export default function AdminConsole() {
 
           <hr className="mb-4 border-zinc-800" />
           <p className="text-[11px] leading-relaxed text-zinc-600">
-            Proposal B — selected 2026-11-21. Two tiers of one scoped settings table: <b className="text-zinc-400">You</b> rows (user-scoped, anyone with a token) and{" "}
-            <b className="text-zinc-400">Deployment</b> rows (admin-gated via users.is_admin, 403 otherwise). Saved overrides apply immediately — the worker & MCP server re-read at decision time; env vars stay authoritative for ops. Phases P0→P2 in{" "}
+            Two tiers of one scoped settings table: <b className="text-zinc-400">You</b> rows (user-scoped, anyone with a token) and{" "}
+            <b className="text-zinc-400">Deployment</b> rows (admin-gated, 403 otherwise). Saved overrides apply immediately — the worker & MCP server re-read at decision time; env vars stay authoritative for ops.{" "}
             <Link href="/" className="text-sky-300/80 hover:text-sky-200">back to the board →</Link>
           </p>
         </div>
       </div>
-    </main>
+      </main>
+    </div>
   );
 }

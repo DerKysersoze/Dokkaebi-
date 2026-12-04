@@ -5,13 +5,13 @@ import Link from "next/link";
 import { api, token, setToken, AskResult, Job, SearchRow } from "../lib/api";
 import { STATUS, WorkflowBadge, ago } from "../components/ui";
 import { useShell } from "../components/AppShell";
-import { UserCluster } from "../components/UserCluster";
+import { LivePill, Seg, SurfaceBar, type SurfaceOpt } from "../components/chrome/SurfaceBar";
 import { WORKFLOW_META } from "../lib/workflows";
 import { Login } from "../components/board/Login";
 import { ChatSessions } from "../components/board/ChatSessions";
 import { JobCard } from "../components/job/JobCard";
-import { SwarmView } from "../components/swarm/SwarmView";
-import { SwarmGridShell } from "../components/swarm/grid/SwarmGridShell";
+import { GridCardsShell } from "../components/grid/GridCardsShell";
+import { MoveMenu, type MoveAnchor, type MoveDest } from "../components/move/MoveMenu";
 
 const FILTERS = [
   { id: "all", label: "all" },
@@ -24,7 +24,7 @@ const FILTERS = [
 export default function Board() {
   // Shared data + the rail + the swarm/board surface pref live in <AppShell>
   // (layout.tsx) — board filters and search/ask stay local.
-  const { me, jobs, sessions, folders, folderF, setFolderF, view, setView, err } = useShell();
+  const { me, jobs, sessions, folders, folderF, setFolderF, view, setView, err, projects, refresh } = useShell();
   const [filter, setFilter] = useState("all");
   const [agentF, setAgentF] = useState("");
   const [q, setQ] = useState("");
@@ -34,9 +34,11 @@ export default function Board() {
   const [askRes, setAskRes] = useState<AskResult | null>(null);
   const [typeF, setTypeF] = useState(""); // workflow filter (P6)
   const [groupBy, setGroupBy] = useState("none"); // none | workflow
-  // surface — grid (default, the approved mockup-C board) | swarm (circles) | board
-  // — lives in the shell (AppShell): it also hides the containers rail in grid/swarm.
-  // Switching lives in Admin → Board & display (deployment decision 4, 2026-11-30).
+  const [move, setMove] = useState<{ job: Job; anchor: MoveAnchor } | null>(null); // shared move menu (D5)
+  // surface — grid (default, the approved nav-unification bucket/minicard grid) |
+  // board (classic). The legacy swarm/graph surfaces are retired (phase 7).
+  // — lives in the shell (AppShell): it also hides the containers rail in the
+  // full-bleed surface. Switching lives in Admin → Board & display.
   const [actErr, setActErr] = useState(""); // page-level errors (search/ask); data errors live in the shell
   // Board & display are USER-LEVEL settings (You → Admin console):
   // chat-session cards visibility/count, default status filter, workflow grouping.
@@ -59,6 +61,19 @@ export default function Board() {
   }, []);
   const stripVisible = !stripPrefs || stripPrefs.visible;
   const stripLimit = stripPrefs ? stripPrefs.limit : 4;
+
+  /* shared move menu (nav-unification D5) — the same component + Undo toast
+     the grid surface uses: active projects + mutuals (mutuals first, ⇌ tag),
+     own project excluded; archived/delivered never offered (server-locked) */
+  const canWrite = !!me && !me.viewing_as;
+  const onMoveRequest = canWrite
+    ? (j: Job, el: HTMLElement) => setMove({ job: j, anchor: el.getBoundingClientRect() })
+    : undefined;
+  const moveDests = (jobProj: string | null): MoveDest[] =>
+    (projects || [])
+      .filter((p) => !p.archived && !p.delivered && p.name !== jobProj)
+      .map((p) => ({ name: p.name, kind: (p.kind === "mutual" ? "mutual" : "project") as "project" | "mutual" }))
+      .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "mutual" ? -1 : 1));
 
   const shown = useMemo(
     () =>
@@ -130,54 +145,55 @@ export default function Board() {
     setAskBusy(false);
   }
 
-  const appHeader = (
-        <header className="flex items-center justify-between border-b border-zinc-800/80 py-4">
-          <div className="flex items-center">
-            <img
-              src="/dokkaebi-logo.png"
-              alt="DOKKAEBI — agentic work observatory"
-              className="h-12 w-auto"
-            />
-          </div>
-          <div className="flex items-center gap-3 text-xs text-zinc-400">
-            {/* view toggle (top right, next to live) — grid (the new surface) ↔ board
-                (user request 2026-11-30: restore the header toggle; the full
-                grid/swarm/board selector also stays in Admin → Board & display) */}
-            <div className="flex overflow-hidden rounded-lg border border-zinc-800">
-              <button
-                onClick={() => setView("grid")}
-                className={`px-2.5 py-1 ${view === "grid" ? "bg-zinc-100 font-medium text-zinc-950" : "text-zinc-400 hover:bg-zinc-900"}`}
-              >
-                grid
-              </button>
-              <button
-                onClick={() => setView("board")}
-                className={`px-2.5 py-1 ${view === "board" ? "bg-zinc-100 font-medium text-zinc-950" : "text-zinc-400 hover:bg-zinc-900"}`}
-              >
-                board
-              </button>
-            </div>
-            <span className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" /> live
-            </span>
-            <span className="text-zinc-600">|</span>
-            {/* ⚙ admin sits between username and log off (docs/mockups/admin-area) */}
-            <UserCluster me={me} />
-          </div>
-        </header>
+  // Unified surface bar (nav-unification phase 1, mockup app-rail v3 `.chead`) —
+  // the same bar on every surface. The surface switch is the single source of
+  // truth: the highlight follows the shell's `view` pref (grid · board).
+  const SURFACES: SurfaceOpt[] = [
+    { value: "grid", label: "grid", icon: "grid" },
+    { value: "board", label: "board", icon: "kanban" },
+  ];
+  const barRight = (
+    <>
+      {view === "board" && (
+        <span className="flex items-center gap-2">
+          <span className="text-[11px] text-zinc-600">group by</span>
+          <Seg
+            items={[
+              { value: "none", label: "flat" },
+              { value: "workflow", label: "workflow" },
+            ]}
+            value={groupBy}
+            onChange={(v) => setGroupBy(v)}
+          />
+        </span>
+      )}
+      <LivePill />
+    </>
+  );
+  const bar = (
+    <SurfaceBar
+      title="Board"
+      surfaces={SURFACES}
+      active={view}
+      onSurface={(v) => setView(v as "grid" | "board")}
+      right={barRight}
+    />
   );
 
-  // Swarm + grid surfaces are full-height apps (mock parity: the board fills the
-  // viewport and the bottom controls — zoomctl/legend — stay above the fold).
-  // The board keeps the padded, scrollable page.
-  return view === "swarm" || view === "grid" ? (
+  // grid is a full-height app (mock parity: the surface fills the viewport and
+  // its chrome — toolbars, legend — stays above the fold). The board keeps the
+  // padded, scrollable page.
+  return view === "grid" ? (
     <div className="flex h-screen w-full flex-col bg-zinc-950">
-      {appHeader}
-      <div className="min-h-0 flex-1">{view === "grid" ? <SwarmGridShell /> : <SwarmView />}</div>
+      {bar}
+      <div className="min-h-0 flex-1">
+        <GridCardsShell />
+      </div>
     </div>
   ) : (
-    <main className="w-full px-4 pb-16">
-      {appHeader}
+    <div className="w-full">
+      {bar}
+      <main className="w-full px-4 pb-16">
       <>
 
         {/* stats strip */}
@@ -267,15 +283,7 @@ export default function Board() {
               ))}
             </div>
           )}
-          <select
-            value={groupBy}
-            onChange={(e) => setGroupBy(e.target.value)}
-            title="board grouping"
-            className="rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-300 outline-none"
-          >
-            <option value="none">flat board</option>
-            <option value="workflow">group by workflow</option>
-          </select>
+          {/* board grouping moved to the surface bar (group by · flat | workflow) */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -399,7 +407,7 @@ export default function Board() {
                 </div>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">
                   {list.map((j) => (
-                    <JobCard key={j.id} j={j} />
+                    <JobCard key={j.id} j={j} onMoveRequest={onMoveRequest} />
                   ))}
                 </div>
               </section>
@@ -409,13 +417,27 @@ export default function Board() {
         ) : (
           <section className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">
             {shown.map((j) => (
-              <JobCard key={j.id} j={j} />
+              <JobCard key={j.id} j={j} onMoveRequest={onMoveRequest} />
             ))}
             {shown.length === 0 && !err && <BoardEmpty />}
           </section>
         )}
           </>
-    </main>
+      </main>
+
+      {/* shared move menu (D5) — the board cards open it; one menu on every surface */}
+      {move && (
+        <MoveMenu
+          job={{ id: move.job.id, task: move.job.task, project: move.job.project }}
+          destinations={moveDests(move.job.project)}
+          anchor={move.anchor}
+          onMove={(id, p) => api.moveJob(id, p || "")}
+          onCreate={(n, g) => api.createProject({ name: n, kind: "project", goal: g })}
+          onRefresh={refresh}
+          onClose={() => setMove(null)}
+        />
+      )}
+    </div>
   );
 }
 

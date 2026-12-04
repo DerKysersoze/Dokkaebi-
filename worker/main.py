@@ -142,9 +142,11 @@ def _reap_sessions() -> None:
 
 
 def _reap_tokens() -> None:
-    """Purge token rows past their `expires_at` (user + agent). Cleanup only —
-    expiry is enforced at auth time (core/auth_users.authenticate), so this
-    outage-safe path can never keep a dead token alive."""
+    """Purge token rows past their `expires_at` — now ONLY agent + view_as
+    rows carry an expiry (session + mcp tokens are NON-EXPIRING, 2026-11-29,
+    docs/auth-redesign-plan.md §5.6). Cleanup only — expiry is enforced at
+    auth time (core/auth_users.authenticate), so this outage-safe path can
+    never keep a dead token alive."""
     try:
         with SessionLocal() as db:
             n = service.reap_expired_tokens(db)
@@ -155,6 +157,22 @@ def _reap_tokens() -> None:
         log.exception("token reaper failed")
 
 
+def _reap_report_requests() -> None:
+    """Stall report-feed requests that went stale — no agent activity past
+    the threshold (1 h, core/reporting.STALE_THRESHOLD_SECONDS) — and fail
+    their still-open producing jobs (core/reporting.reap_stalled_requests).
+    The threshold is a v1 constant on purpose — not a deployment setting
+    (minimal surface)."""
+    try:
+        with SessionLocal() as db:
+            n = service.reap_stalled_requests(db)
+            db.commit()
+        if n:
+            log.info("stalled %d report request(s)", n)
+    except Exception:
+        log.exception("report-request reaper failed")
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     log.info("worker started (poll every %.2fs, digest chain: %s)", settings.worker_poll_seconds, settings.digest_chain)
@@ -162,6 +180,7 @@ def main() -> None:
         if not process_one():
             _reap_sessions()
             _reap_tokens()
+            _reap_report_requests()
             time.sleep(settings.worker_poll_seconds)
 
 
