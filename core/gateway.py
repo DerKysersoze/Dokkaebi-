@@ -233,7 +233,9 @@ class StreamAccumulator:
                 continue
             delta = ch.get("delta") if isinstance(ch.get("delta"), dict) else None
             full = ch.get("message") if isinstance(ch.get("message"), dict) else None  # non-delta shape
-            src = delta or full
+            src = delta if isinstance(delta, dict) else full
+            if not isinstance(src, dict):
+                continue  # empty-delta / keepalive chunk (LM Studio sends "delta": {}) — nothing to record
             content = src.get("content")
             if isinstance(content, str) and content:
                 # Deltas are exact string fragments — keep them raw (a trailing space is part of the text);
@@ -246,7 +248,9 @@ class StreamAccumulator:
             for i, tc in enumerate(src.get("tool_calls") or []):
                 if not isinstance(tc, dict):
                     continue
-                slot = self._calls.setdefault(i, {"name": "", "args": ""})
+                slot = self._calls.setdefault(i, {"id": None, "name": "", "args": ""})
+                if isinstance(tc.get("id"), str) and tc["id"]:
+                    slot["id"] = tc["id"]
                 fn = tc.get("function") or {}
                 if isinstance(fn.get("name"), str):
                     slot["name"] += fn["name"]  # names usually arrive whole; += is safe for splits too
@@ -264,7 +268,7 @@ class StreamAccumulator:
             args_raw = self._calls[i]["args"]
             if not name and args_raw == "":
                 continue
-            out.append({"id": None, "name": name, "arguments": args_raw})
+            out.append({"id": self._calls[i].get("id"), "name": name, "arguments": args_raw})
         return out
 
 

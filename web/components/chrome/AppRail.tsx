@@ -22,6 +22,9 @@ import { Icon, type IconName } from "./icons";
 
 const NAV: { href: string; icon: IconName; label: string; match: (p: string) => boolean }[] = [
   { href: "/", icon: "kanban", label: "Board", match: (p) => p === "/" || p.startsWith("/job") },
+  // AI harness (docs/ai-harness-plan.md) — the in-product chat surface; the
+  // sparkles mark is the mockup's (docs/mockups/harness), between Board and Reports.
+  { href: "/harness", icon: "sparkles", label: "Harness", match: (p) => p.startsWith("/harness") },
   { href: "/reporting", icon: "reports", label: "Reports", match: (p) => p.startsWith("/reporting") },
   { href: "/admin", icon: "admin", label: "Admin", match: (p) => p.startsWith("/admin") },
 ];

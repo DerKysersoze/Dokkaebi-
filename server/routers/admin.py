@@ -98,6 +98,56 @@ def put_admin_settings(payload: dict = Body(...), user: AuthUser = Depends(user_
 
     return _with_session(run)
 
+# ---------------------------------------------------------------- provider API keys
+# docs/models-keys-plan.md — the "Models & digests" section's key store.
+# WRITE-ONLY by design: PUT accepts key material (null clears → env fallback);
+# GET returns STATUS ONLY (set/source/updated_at) — key values never leave the
+# server, to anyone, including admins (decision D6: not even last-4).
+# Both routes are admin-gated (decision D4: members learn nothing about
+# deployment credentials — not even whether one is set).
+
+@router.get("/api/v1/admin/provider-keys")
+def get_provider_keys(user: AuthUser = Depends(user_dep)) -> dict:
+    """Provider-key STATUS (never values) — admin tier only."""
+    if not bool(getattr(user, "is_admin", False)):
+        raise HTTPException(403, "admin role required for provider keys (users.is_admin)")
+    from core import keys as pk
+    return pk.status_view()
+
+@router.put("/api/v1/admin/provider-keys")
+def put_provider_keys(payload: dict = Body(...), user: AuthUser = Depends(user_dep)) -> dict:
+    """Set (string) or clear (null) provider keys — admin tier only.
+    Unknown providers / non-string values 400; the response is status-only."""
+    if not bool(getattr(user, "is_admin", False)):
+        raise HTTPException(403, "admin role required for provider keys (users.is_admin)")
+    from core import keys as pk
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "expected a {provider: key-or-null} object")
+    for name, raw in payload.items():
+        name = str(name).strip().lower()
+        if name not in pk.PROVIDERS:
+            raise HTTPException(400, f"unknown provider '{name}' — expected one of: {', '.join(pk.PROVIDERS)}")
+        try:
+            if raw is None or (isinstance(raw, str) and not raw.strip()):
+                pk.clear_key(name, actor_id=user.id)
+            elif isinstance(raw, str):
+                pk.set_key(name, raw, actor_id=user.id)
+            else:
+                raise HTTPException(400, f"{name}: expected a string key or null")
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+    return pk.status_view()
+
+@router.post("/api/v1/admin/provider-keys/{provider}/test")
+def test_provider_key_route(provider: str, user: AuthUser = Depends(user_dep)) -> dict:
+    """The UI's Test button (decision D5): a $0 models-list ping proving the
+    EFFECTIVE key (saved or env) works. No network call when no key exists."""
+    if not bool(getattr(user, "is_admin", False)):
+        raise HTTPException(403, "admin role required for provider keys (users.is_admin)")
+    from core import keys as pk
+    ok, detail = pk.test_key(provider)
+    return {"ok": ok, "detail": detail}
+
 # ---------------------------------------------------------------- MCP tokens
 # MCP CLIENT credentials for this workspace (docs/auth-redesign-plan.md §4.3):
 # NON-EXPIRING, many may coexist, each individually revocable. The raw key is

@@ -1,6 +1,8 @@
+import { useState } from "react";
 import type { SettingRow } from "../../lib/api";
 import { ChainEditor, NumField, SectionError, SetRow, SourceChip, Tier, Toggle } from "./ui";
 import { Icon } from "../chrome/icons";
+import { ProviderKeysPanel } from "./ProviderKeysPanel";
 
 const DEFAULT_POLICY = { min_length: 8, require_upper: false, require_digit: false, require_symbol: false };
 
@@ -23,6 +25,10 @@ export function DeploymentSettingsPanel({
       setAdmRows((r) => r.map((x) => (x.key === "password_policy" ? { ...x, value: policy } : x))),
     );
   };
+
+  // Provider-key credential status (docs/models-keys-plan.md D5) — lifted from
+  // ProviderKeysPanel so the digest-chain editor can show per-hop dots.
+  const [cred, setCred] = useState<Record<string, boolean>>({});
 
   return (
     <>
@@ -83,13 +89,21 @@ export function DeploymentSettingsPanel({
           <Tier kind="admin" />
         </div>
         <h2 className="mt-1 mb-3 text-[15px] font-semibold text-zinc-100">Which brain summarizes, and how patiently — the default every user inherits</h2>
+        {/* Provider API keys (docs/models-keys-plan.md) — write-only, admin-gated;
+            a saved key wins over the env var and applies at decision time. */}
+        <ProviderKeysPanel
+          isAdmin={isAdmin}
+          onView={(v) =>
+            setCred(v ? Object.fromEntries(Object.entries(v.providers).map(([k, s]) => [k, s.set])) : {})
+          }
+        />
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 py-1">
           <SetRow
             title="Digest fallback chain"
             desc="Left → right; entries without credentials are skipped. Template digest is the offline floor."
             disabled={!isAdmin}
           >
-            <ChainEditor value={String(admBy.digest_chain?.value ?? "")} disabled={!isAdmin} onCommit={(v) => putAdmin("digest_chain", v, () => setAdmRows((r) => r.map((x) => x.key === "digest_chain" ? { ...x, value: String(admBy.digest_chain?.value ?? "") } : x)))} />
+            <ChainEditor cred={cred} value={String(admBy.digest_chain?.value ?? "")} disabled={!isAdmin} onCommit={(v) => putAdmin("digest_chain", v, () => setAdmRows((r) => r.map((x) => x.key === "digest_chain" ? { ...x, value: String(admBy.digest_chain?.value ?? "") } : x)))} />
             {admBy.digest_chain && <SourceChip row={admBy.digest_chain} />}
           </SetRow>
           <SetRow title="LLM timeout" desc="Per call, before the chain falls to the next provider." disabled={!isAdmin}>

@@ -21,6 +21,7 @@ from core.db import Base, SessionLocal, engine, ensure_jobs_surface
 from server.routers import admin as _admin_router
 from server.routers import code_review as _code_review_router
 from server.routers import gateway as _gateway_router
+from server.routers import harness as _harness_router
 from server.routers import imports as _imports_router
 from server.routers import jobs as _jobs_router
 from server.routers import projects as _projects_router
@@ -273,6 +274,7 @@ app.include_router(_sessions_router.router)
 app.include_router(_sql_router.router)
 app.include_router(_imports_router.router)
 app.include_router(_gateway_router.router)
+app.include_router(_harness_router.router)
 app.include_router(_admin_router.router)
 app.include_router(_code_review_router.router)
 app.include_router(_search_router.router)

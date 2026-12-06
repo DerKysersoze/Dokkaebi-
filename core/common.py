@@ -28,6 +28,10 @@ JOB_STATUSES = ("active", "paused", "handoff", "completed", "failed")
 # auditable via the job detail view. Server-assigned — never exposed on JobCreate.
 SURFACE_WORK = "work"
 SURFACE_REPORTING = "reporting"
+# AI harness (docs/ai-harness-plan.md §3.2): one chat = one surface-scoped job.
+# Same single-filter-point rule as "reporting" — chat jobs stay out of the
+# board / rail / search; they live on the harness surface (GET /api/v1/harness/chats).
+SURFACE_CHAT = "chat"
 
 class ServiceError(Exception):
     def __init__(self, status: int, message: str):

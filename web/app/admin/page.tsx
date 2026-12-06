@@ -5,7 +5,7 @@
  * docs/mockups/admin-area/README.md · mockup: proposal-b-route.html
  *
  * One scroll, left nav anchors:
- *   Console · everyone      Status · Connections (the home of MCP sessions)
+ *   Console · everyone      Status
  *   You · user-level        Board & display · Digest preference
  *   Deployment · admin      Access & signup (incl. password policy) · Models &
  *                           digests · Session behavior · Storage & limits
@@ -22,12 +22,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { api, token, enterViewAs, Me, MCPSession, MCPSessionCall, Overview, SettingRow, InviteCodeView, AdminUserView, ResetOtpTicket, ViewAsTicket, SkillRuleView } from "../../lib/api";
+import { api, token, enterViewAs, Me, Overview, SettingRow, InviteCodeView, AdminUserView, ResetOtpTicket, ViewAsTicket, SkillRuleView } from "../../lib/api";
 import { useShell } from "../../components/AppShell";
 import { SurfaceBar } from "../../components/chrome/SurfaceBar";
 import { Icon, type IconName } from "../../components/chrome/icons";
 import { OverviewPanel } from "../../components/admin/OverviewPanel";
-import { ConnectionsPanel } from "../../components/admin/ConnectionsPanel";
 import { YouSettingsPanel } from "../../components/admin/YouSettingsPanel";
 import { InvitesPanel } from "../../components/admin/InvitesPanel";
 import { UsersPanel, UserDetails } from "../../components/admin/UsersPanel";
@@ -39,7 +38,6 @@ export default function AdminConsole() {
   const { me: shellMe } = useShell();
   const [me, setMe] = useState<Me | null>(shellMe);
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [allSessions, setAllSessions] = useState<MCPSession[]>([]);
   const [myRows, setMyRows] = useState<SettingRow[]>([]);
   const [admRows, setAdmRows] = useState<SettingRow[]>([]);
   // Invite codes (admin tier only — 403 for members; docs/mockups/invite-codes/README.md)
@@ -55,15 +53,6 @@ export default function AdminConsole() {
   // writes admin tier; the panel owns its own writes/history.
   const [skillRule, setSkillRule] = useState<SkillRuleView | null>(null);
 
-  // Connections filters (client-side — one fetch, instant chips)
-  const [stateF, setStateF] = useState<"all" | "live" | "ended">("all");
-  const [clientQ, setClientQ] = useState("");
-  const [showHidden, setShowHidden] = useState(false);
-
-  // P1 per-connection call log (docs/session-capture.md) — lazy-fetched on expand.
-  const [callLogs, setCallLogs] = useState<Record<string, MCPSessionCall[]>>({});
-  const [callsBusyId, setCallsBusyId] = useState<string | null>(null);
-
   const [err, setErr] = useState<Record<string, string>>({}); // section → message
   const isAdmin = !!me?.is_admin;
 
@@ -74,16 +63,14 @@ export default function AdminConsole() {
   const loadAll = useCallback(async () => {
     try {
       setErr({});
-      const [m, ov, sess, my, adm] = await Promise.all([
+      const [m, ov, my, adm] = await Promise.all([
         api.me(),
         api.overview(),
-        api.adminSessions("?state=all&limit=100&include_hidden=true"),
         api.mySettings(),
         api.adminSettings(),
       ]);
       setMe(m);
       setOverview(ov);
-      setAllSessions(sess.sessions);
       setMyRows(my.settings);
       setAdmRows(adm.settings);
       try {
@@ -112,33 +99,12 @@ export default function AdminConsole() {
 
   useEffect(() => {
     loadAll();
-    // deep link from the board's glance strip (/admin#connections …)
+    // deep link from the board (e.g. /admin#status)
     const t = setTimeout(() => {
       if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: "smooth" });
     }, 60);
     return () => clearTimeout(t);
   }, [loadAll]);
-
-  // ---- derived: connections ----
-  const counts = useMemo(() => {
-    const visible = allSessions.filter((s) => !s.hidden);
-    return {
-      total: visible.length,
-      live: visible.filter((s) => !s.ended_at).length,
-      ended: visible.filter((s) => !!s.ended_at).length,
-      hidden: allSessions.length - visible.length,
-    };
-  }, [allSessions]);
-
-  const sessions = useMemo(() => {
-    let rows = allSessions;
-    if (!showHidden) rows = rows.filter((s) => !s.hidden);
-    if (stateF === "live") rows = rows.filter((s) => !s.ended_at);
-    else if (stateF === "ended") rows = rows.filter((s) => !!s.ended_at);
-    const q = clientQ.trim().toLowerCase();
-    if (q) rows = rows.filter((s) => (s.client_name || "").toLowerCase().includes(q));
-    return rows;
-  }, [allSessions, showHidden, stateF, clientQ]);
 
   // ---- derived: settings by key ----
   const myBy = useMemo(() => Object.fromEntries(myRows.map((r) => [r.key, r])), [myRows]);
@@ -183,41 +149,6 @@ export default function AdminConsole() {
       revert?.();
       const msg = /403/.test(String(e.message)) ? "admin role required (users.is_admin)" : e.message || String(e);
       setErr((x) => ({ ...x, [key]: msg }));
-    }
-  }
-
-  async function toggleHide(s: MCPSession) {
-    try {
-      await api.setSessionHidden(s.id, !s.hidden);
-      const r = await api.adminSessions("?state=all&limit=100&include_hidden=true");
-      setAllSessions(r.sessions);
-    } catch (e: any) {
-      if (e.auth) { location.href = "/"; return; }
-      setErr((x) => ({ ...x, connections: e.message || String(e) }));
-    }
-  }
-
-  // P1 call log — expand/collapse the observed-message list for one connection.
-  async function toggleCalls(s: MCPSession) {
-    if (callLogs[s.id]) {
-      setCallLogs((m) => {
-        const next = { ...m };
-        delete next[s.id];
-        return next;
-      });
-      return;
-    }
-    if (callsBusyId === s.id) return;
-    setCallsBusyId(s.id);
-    try {
-      const r = await api.sessionCalls(s.id, 100);
-      setCallLogs((m) => ({ ...m, [s.id]: r.calls }));
-      clearErr("connections");
-    } catch (e: any) {
-      if (e.auth) { location.href = "/"; return; }
-      setErr((x) => ({ ...x, connections: e.message || String(e) }));
-    } finally {
-      setCallsBusyId(null);
     }
   }
 
@@ -360,7 +291,6 @@ export default function AdminConsole() {
         <nav className="sticky top-16 hidden w-[210px] shrink-0 space-y-0.5 lg:block">
           {navLabel("console · everyone")}
           {navItem("#status", "activity", "Status", overview ? "ok" : undefined)}
-          {navItem("#connections", "wifi", "Connections", `${counts.total} · ${counts.live} live`)}
 
           {navLabel("you · user-level")}
           {navItem("#board", "kanban", "Board & display")}
@@ -388,22 +318,6 @@ export default function AdminConsole() {
           )}
 
           <OverviewPanel overview={overview} />
-
-          <ConnectionsPanel
-            sessions={sessions}
-            counts={counts}
-            stateF={stateF}
-            onStateChange={setStateF}
-            clientQ={clientQ}
-            onClientQChange={setClientQ}
-            showHidden={showHidden}
-            onShowHiddenChange={setShowHidden}
-            callLogs={callLogs}
-            callsBusyId={callsBusyId}
-            onToggleCalls={toggleCalls}
-            onToggleHide={toggleHide}
-            error={err.connections}
-          />
 
           <YouSettingsPanel
             myBy={myBy}

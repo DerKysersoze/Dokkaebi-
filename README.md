@@ -16,6 +16,8 @@ detail, including code work that can be handed off and resumed.
   changes in the dashboard (no GitHub), agents check the outcome and continue.
 - **Resume**: when an agent's context fills up it hands off; the next agent —
   any model — picks up from `context.md` + the latest diff.
+- **Harness**: an in-product chat surface (`/harness`) — talk to your own models
+  (LM Studio first, cloud fallback) over your work log, with project-grouped chats.
 
 <p align="center">
   <img src="docs/screenshots/board-grid.png" alt="The Dokkaebi board — grid surface with project buckets and job minicards" width="100%">
@@ -100,6 +102,16 @@ curl -X POST localhost:8100/api/v1/users -d '{"username":"alice"}' -H 'content-t
   <br><sub>SQL browser — read-only table browser + validated SELECT console, admin-gated.</sub>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/harness.png" alt="AI harness — in-product chat surface with project-grouped chats and model picker" width="100%">
+  <br><sub>AI harness (`/harness`) — in-product chat: project-grouped chats, model chain picker, work-log-grounded fallback when no model is reachable.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/provider-keys.png" alt="Admin — Models & digests: provider API keys and the digest fallback chain" width="100%">
+  <br><sub>Admin → Models & digests — provider API keys stored in-app (write-only, admin-gated, saved wins over env) beside the digest fallback chain.</sub>
+</p>
+
 ## The agent contract (MCP tools)
 
 | Tool | When |
@@ -169,6 +181,22 @@ reporting area — separate from the work board:
 - **Custom MD template** — the report window carries a locked template picker
   (wired, disabled); when it lands it is its own MD in the admin console, shared
   with the Skill rules section above.
+
+### AI harness (`/harness`)
+
+The dashboard's **Harness** surface is an in-product chat over your own work:
+a standalone surface (like `/admin` and `/sql` — no containers rail), with a
+chat rail grouped by project, a model picker, and a composer:
+
+- **Model chain, not a single key** — the picker walks `DOKKAEBI_HARNESS_CHAIN`
+  left→right (LM Studio local first by default); entries without credentials are
+  skipped, and with nothing reachable the harness falls back to grounded
+  retrieval over your work log ("best matches from your work log").
+- **Project-grouped chats** — the rail groups chats per project; the surface bar
+  spans AppRail → window edge (Board · Harness · Reports).
+- **Env-driven** — chain, timeouts, token budget and project card limits via
+  `DOKKAEBI_HARNESS_*` / `DOKKAEBI_LMSTUDIO_*`; provider keys can also be stored
+  in-app (Admin → Models & digests → Provider API keys).
 
 ### Logging any kind of work
 
@@ -278,7 +306,8 @@ Everything is env-driven (`DOKKAEBI_` prefix, see `.env.example`):
 - `DOKKAEBI_DIGEST_CHAIN` — summarizer fallback, e.g.
   `openai:gpt-4o-mini,anthropic:claude-haiku-3-5,ollama:llama3.2:3b`
   (skips providers without credentials; template digest is the last resort)
-- `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OLLAMA_BASE_URL`/`OLLAMA_HOST` — optional
+- `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OLLAMA_BASE_URL`/`OLLAMA_HOST` — optional. Env stays the ops default; cloud keys can ALSO be stored in the app (Admin → Models & digests → Provider API keys — write-only, admin-gated; saved wins over env and applies at decision time, no restart). At-rest encryption uses `DOKKAEBI_SECRETS_MASTER_KEY` (raw Fernet key or passphrase) or an auto-generated `dokkaebi-secrets.key` next to the DB — never commit it
+- Harness chain (`/harness`): `DOKKAEBI_LMSTUDIO_URL`, `DOKKAEBI_LMSTUDIO_MODEL`, `DOKKAEBI_HARNESS_CHAIN` (left→right fallback, e.g. `lmstudio,openai,anthropic`), `DOKKAEBI_HARNESS_TIMEOUT_SECONDS`, `DOKKAEBI_HARNESS_MAX_TOKENS`, `DOKKAEBI_HARNESS_PROJECT_CARD_LIMIT`
 - Embeddings: openai → ollama → **local hash embedder** (always works offline).
   `DOKKAEBI_EMBED_MODEL`, `DOKKAEBI_OLLAMA_EMBED_MODEL`, `DOKKAEBI_EMBED_TIMEOUT_SECONDS`
   (v1 stores vectors as JSON on the event row; pgvector/HNSW is the Postgres scale step)
@@ -302,6 +331,10 @@ Everything is env-driven (`DOKKAEBI_` prefix, see `.env.example`):
       timeframe (1 h → all-time), your own LLM summarizes the archived `ludicrous` record
       (report_requests_pending → report_request_get → report_feed_submit), live in-flight,
       worker reaper for stalled requests, custom-MD template wired but disabled
+- [x] AI harness (`/harness`): in-product chat surface — project-grouped chats,
+      LM Studio-first model chain with cloud fallback, work-log retrieval fallback
+- [x] Provider API keys stored in-app (Admin → Models & digests): write-only,
+      admin-gated, saved wins over env, Fernet at-rest encryption
 - [ ] Real auth (sessions/OIDC) — replaces test-phase login
 - [ ] Scale steps: HA Postgres, event partitioning, pgvector/HNSW, blob offload, Redis queue
 

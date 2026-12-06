@@ -125,7 +125,7 @@ export function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: 
   );
 }
 
-export function ChainEditor({ value, disabled, onCommit }: { value: string; disabled?: boolean; onCommit: (v: string) => void }) {
+export function ChainEditor({ value, disabled, onCommit, cred }: { value: string; disabled?: boolean; onCommit: (v: string) => void; cred?: Record<string, boolean> }) {
   const [txt, setTxt] = useState(value);
   useEffect(() => setTxt(value), [value]);
   const entries = useMemo(
@@ -138,11 +138,24 @@ export function ChainEditor({ value, disabled, onCommit }: { value: string; disa
   );
   return (
     <span className="flex max-w-[560px] flex-wrap items-center justify-end gap-1.5">
-      {entries.map((e, i) => (
-        <span key={i} className="inline-flex items-center gap-1 rounded-md border border-sky-400/30 bg-sky-400/[0.07] px-2 py-1 font-mono text-[11px] text-zinc-200">
-          {e}
-        </span>
-      ))}
+      {entries.map((e, i) => {
+        // D5 credential dots (docs/models-keys-plan.md): a cloud hop with no
+        // key (saved OR env) is SKIPPED by the digest walk — make that visible.
+        const provider = e.split(":")[0].trim();
+        const missing = !!cred && provider in cred && !cred[provider];
+        return (
+          <span
+            key={i}
+            title={missing ? `no ${provider} credentials — this hop is skipped (add a key under Provider API keys)` : e}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[11px] ${
+              missing ? "border-amber-400/40 bg-amber-400/[0.07] text-amber-200/90" : "border-sky-400/30 bg-sky-400/[0.07] text-zinc-200"
+            }`}
+          >
+            {missing && <span className="h-1.5 w-1.5 rounded-full bg-amber-400/80" title="skipped — no key" />}
+            {e}
+          </span>
+        );
+      })}
       <span className="font-mono text-[10.5px] italic text-zinc-600">→ template (offline)</span>
       <input
         value={txt}

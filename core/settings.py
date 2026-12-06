@@ -12,6 +12,7 @@ so a saved change applies without a restart.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -142,6 +143,58 @@ def _chain(v: Any) -> str:
     return v.strip()
 
 
+# ---------------------------------------------------------------- harness models
+# AI harness (docs/ai-harness-plan.md §5 Phase 1) — the per-chat model registry.
+# `chat_models` (admin) provisions the picker's options; `chat_pref` (user) picks
+# one (empty = the auto fallback chain). No secrets live here — keys are env-only
+# (an entry's `key_env` NAMES the var), so the whole value is browser-safe.
+
+def _chat_models(v: Any) -> dict:
+    """Admin-provisioned harness model entries. Shape:
+    {entry_id: {label, provider, model, base_url?, key_env?, local?}} where
+    provider is openai|anthropic|openai-compatible."""
+    if not isinstance(v, dict) or not v:
+        raise ServiceError(400, "expected a non-empty object {entry_id: {label, provider, model, ...}}")
+    out: dict = {}
+    for k, e in list(v.items())[:16]:
+        k = str(k).strip()
+        if not re.fullmatch(r"[a-z0-9_-]{1,32}", k):
+            raise ServiceError(400, f"entry id '{k}' must be [a-z0-9_-] (max 32)")
+        if not isinstance(e, dict):
+            raise ServiceError(400, f"entry '{k}': expected an object")
+        provider = str(e.get("provider") or "").strip()
+        if provider not in ("openai", "anthropic", "openai-compatible"):
+            raise ServiceError(400, f"entry '{k}': provider must be openai|anthropic|openai-compatible")
+        model = str(e.get("model") or "").strip()
+        if not model:
+            raise ServiceError(400, f"entry '{k}': model name required")
+        base = str(e.get("base_url") or "").strip().rstrip("/")
+        if provider == "openai-compatible" and not base:
+            raise ServiceError(400, f"entry '{k}': openai-compatible needs base_url (e.g. http://localhost:1234/v1)")
+        key_env = str(e.get("key_env") or "").strip()
+        if key_env and not re.fullmatch(r"[A-Z0-9_]{1,64}", key_env):
+            raise ServiceError(400, f"entry '{k}': key_env must be an env var name (e.g. OPENAI_API_KEY)")
+        out[k] = {
+            "label": str(e.get("label") or k)[:64],
+            "provider": provider,
+            "model": model[:128],
+            "base_url": base[:255],
+            "key_env": key_env,
+            "local": bool(e.get("local")),
+        }
+    return out
+
+
+def _chat_pref(v: Any) -> str:
+    """The user's preferred harness model entry id (empty = the auto chain)."""
+    if not isinstance(v, str):
+        raise ServiceError(400, "expected an entry id string like 'lmstudio' (or empty for auto)")
+    v = v.strip()
+    if v and not re.fullmatch(r"[a-z0-9_-]{1,32}", v):
+        raise ServiceError(400, "expected an entry id like 'lmstudio' (or empty for auto)")
+    return v
+
+
 # ---------------------------------------------------------------- registries
 # Ordered (key → validator → env-default) tuples — order drives the console UI.
 
@@ -152,11 +205,13 @@ USER_KEYS: list[tuple[str, Any, Any]] = [
     ("sessions_strip_visible", _bool, True),
     ("sessions_strip_limit", _int(1, 20), 4),
     ("digest_pref", _digest_pref, ""),
+    ("chat_pref", _chat_pref, ""),
 ]
 
 ADMIN_KEYS: list[tuple[str, Any, Any]] = [
     ("allow_open_signup", _bool, settings.allow_open_signup),
     ("digest_chain", _chain, settings.digest_chain),
+    ("chat_models", _chat_models, llm.DEFAULT_CHAT_MODELS),
     ("llm_timeout_seconds", _float(1.0, 300.0), float(settings.llm_timeout_seconds)),
     ("embed_timeout_seconds", _float(0.5, 60.0), float(settings.embed_timeout_seconds)),
     ("session_split_gap_seconds", _int(5, 7 * 86_400), settings.session_split_gap_seconds),
@@ -327,3 +382,26 @@ def digest_chain_entries(db: Session | None, user_id: str | None = None) -> list
         entries = [e for e in entries if e != head]
         entries.insert(0, head)
     return entries
+
+
+def harness_models_view(db: Session, user) -> dict:
+    """GET /api/v1/harness/models — the effective harness model registry.
+
+    Browser-safe: each entry is label/model/provider (+ base_url, key flags) —
+    NEVER credentials. Also carries the user's `chat_pref` (or null when it
+    names an unprovisioned entry) and the `auto` chain order, so the picker and
+    the 'LM Studio · up/down' pill have everything they need in one read."""
+    raw = admin_value(db, "chat_models")
+    models = llm.entries_from_dict(raw)
+    chain_ids = llm.parse_chain_ids(settings.harness_chain)
+    pref = ""
+    try:
+        pref = (user_value(db, "chat_pref", getattr(user, "id", None)) or "").strip()
+    except Exception:
+        pref = ""
+    return {
+        "models": [models[k].to_view() for k in models],  # registry order
+        "chain": [i for i in chain_ids if i in models],
+        "pref": pref,
+        "pref_resolved": pref if pref in models else None,
+    }

@@ -2,50 +2,53 @@
 
 /**
  * Reporting area (docs/reporting-area-plan.md §6) — the dedicated surface,
- * separate from the board (approved mockup: docs/mockups/reporting-area/).
+ * separate from the board. Layout A "Feed-first" (docs/mockups/reporting-dashboard/
+ * index.html, v3.6 — layout confirmed by the user 2026-12-06):
  *
- *  · LEFT  — projects & work (shell data; the slim cards, mockup-style).
- *  · RIGHT — the Report feed: the new append-only store, per-project, with
- *    live in-flight entries (decision 2) and flash + toast on arrival.
- *  · WINDOW — "AI summary report": user-selected timeframe (1 h … all-time),
- *    locked standard template, the delegation chain, an async Start that
- *    never blocks (the feed updates live).
- *  · "view full record ↗" — the archived ludicrous record, rendered by the
- *    existing report template (web/public/report) in a drawer (swarm idiom).
+ *  · CONTEXT BAR — a visible row of project tabs (the fix for the invisible
+ *    scope, review finding P0 #1): one click re-scopes the feed + work section,
+ *    and each tab shows its state at a glance (in progress / needs attention /
+ *    N summaries / never summarized). Plus the two actions: "⤓ Raw report"
+ *    (the ludicrous full record, all-time) and "✦ New AI summary".
+ *  · WORK ON THIS PROJECT — a collapsible section of the selected project's job
+ *    cards; a card expands in place to the in-depth run (facts, event timeline,
+ *    tokens/cost/model/agent). Replaces the old "every project × 8 slim cards"
+ *    wall (P0 #2 — board duplicates dominating this surface).
+ *  · FEED-FIRST — the report feed is the hero main column (time-grouped:
+ *    Today / This week / Earlier, hero-latest), not a 340px rail.
+ *  · SNAPSHOT RAIL — the selected project's snapshot + the one-time "how
+ *    reporting works" card (P1 #6 — jargon stated once).
  *
- * The producing job of every entry is surface-scoped (`surface="reporting"`)
- * — hidden from the work board / rail / search (one filter point), fully
- * auditable via the job detail view. The board list never carries it, so the
- * in-flight job state is fetched by id (`api.job` — deliberately unfiltered).
- *
- * Live: the page owns a WS tick (useLive) and re-pulls the feed on each tick —
- * the shell keeps its own socket for the board data (multiple sockets is the
- * existing pattern; the debounce is 400 ms in useLive).
+ * The producing job of every entry is surface-scoped (`surface="reporting"`) —
+ * hidden from the work board / rail / search, fully auditable via the job view.
+ * Live: the page owns a WS tick (useLive) and re-pulls the selected feed on each
+ * tick; the context-bar tabs re-pull when the project set changes.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import type { ProjectSummary, ReportFeedEntry } from "../../lib/api";
 import { api, token, setToken } from "../../lib/api";
-import { STATUS, ago, useLive } from "../../components/ui";
+import { useLive } from "../../components/ui";
 import { useShell } from "../../components/AppShell";
-import { LivePill, SurfaceBar } from "../../components/chrome/SurfaceBar";
+import { SurfaceBar } from "../../components/chrome/SurfaceBar";
 import { Login } from "../../components/board/Login";
 import { Icon } from "../../components/chrome/icons";
 import { ReportFeed } from "../../components/reporting/ReportFeed";
+import { ProjectTabs } from "../../components/reporting/ProjectTabs";
+import { WorkSection } from "../../components/reporting/WorkSection";
+import { SnapshotRail } from "../../components/reporting/SnapshotRail";
 import { ReportWindow } from "../../components/reporting/ReportWindow";
 import { ReportPDF, ReportPDFHandle } from "../../components/report/ReportPDF";
-import { TONE_BADGE, WORKFLOW_META } from "../../lib/workflows";
 
 const PREF_KEY = "dokkaebi_reporting_project"; // last-used project (convenience, not truth)
-const MAX_CARDS = 8; // slim-card cap per project — the board holds the rest
 
 export default function Reporting() {
-  const { me, jobs, projects, err: shellErr, ready } = useShell();
+  const { me, jobs, projects, folderF, setFolderF, err: shellErr, ready } = useShell();
 
   // ── state ────────────────────────────────────────────────────────────
   const [proj, setProj] = useState<string | null>(null); // the feed's project (null = unchosen)
   const [feed, setFeed] = useState<ReportFeedEntry[] | null>(null);
   const [feedErr, setFeedErr] = useState("");
+  const [feedsByProject, setFeedsByProject] = useState<Record<string, ReportFeedEntry[]>>({}); // tab status
   const [winOpen, setWinOpen] = useState(false);
   const [flashId, setFlashId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<{ id: number; msg: string; err?: boolean }[]>([]);
@@ -60,11 +63,35 @@ export default function Reporting() {
   const prevStates = useRef<Record<string, string>>({});
   const toastSeq = useRef(0);
   const pdfRef = useRef<ReportPDFHandle>(null);
+  const ctxRef = useRef<HTMLDivElement>(null);
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
+
   useEffect(() => {
     setPdfReady(false);
   }, [record?.id]);
 
   useEffect(() => setClient(true), []);
+
+  // Sticky offsets — the context bar sits flush under the shell's SurfaceBar
+  // (--sbh), and the snapshot rail sits under the context bar (--ctxh). Measured
+  // so the offsets track the real chrome instead of hard-coded pixels.
+  useEffect(() => {
+    const publish = () => {
+      const sb = document.getElementById("surface-bar-slot");
+      const sbh = sb ? sb.getBoundingClientRect().height : 0;
+      document.documentElement.style.setProperty("--sbh", (sbh || 64) + "px");
+      const h = ctxRef.current ? ctxRef.current.getBoundingClientRect().height : 0;
+      document.documentElement.style.setProperty("--ctxh", (h || 0) + "px");
+    };
+    publish();
+    const t = setTimeout(publish, 350); // after the SurfaceBar portal settles
+    window.addEventListener("resize", publish);
+    return () => {
+      window.removeEventListener("resize", publish);
+      clearTimeout(t);
+    };
+  }, []);
 
   const project = projects.find((p) => p.name === proj) || null;
 
@@ -94,7 +121,7 @@ export default function Reporting() {
           if ((st === "requested" || st === "in_progress") && now[id] === "fed") {
             setFlashId(id);
             setTimeout(() => setFlashId((cur) => (cur === id ? null : cur)), 1400);
-            pushToast("summary fed to the dashboard ✓");
+            pushToast("summary ready ✓");
           }
         }
         prevStates.current = now;
@@ -117,6 +144,7 @@ export default function Reporting() {
       (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("project")) || "";
     if (fromUrl && projects.some((p) => p.name === fromUrl)) {
       localStorage.setItem(PREF_KEY, fromUrl);
+      setFolderF(fromUrl); // rail highlight follows the deep-linked project
       return setProj(fromUrl);
     }
     const saved = (typeof localStorage !== "undefined" && localStorage.getItem(PREF_KEY)) || "";
@@ -131,16 +159,53 @@ export default function Reporting() {
     loadFeed(proj);
   }, [proj, loadFeed]);
 
-  // Live — the WS tick re-pulls the feed (and the in-flight job state follows
-  // inside ReportFeed). The shell refreshes the board data in parallel.
+  // Context-bar tab status — every project's feed, pulled when the project SET
+  // changes (not on every WS tick, so it stays cheap). The selected project's
+  // feed is always live (loadFeed above); the others refresh on navigation.
+  const projKey = useMemo(() => projects.map((p) => p.name).sort().join("|"), [projects]);
+  useEffect(() => {
+    if (!token()) return;
+    const ps = projectsRef.current;
+    if (!ps.length) return;
+    let live = true;
+    (async () => {
+      const results = await Promise.all(
+        ps.map(async (p) => {
+          try {
+            return [p.name, (await api.reportFeed(p.name, 50)).feed] as const;
+          } catch {
+            return [p.name, [] as ReportFeedEntry[]] as const;
+          }
+        }),
+      );
+      if (live) setFeedsByProject(Object.fromEntries(results));
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projKey]);
+
+  // Live — the WS tick re-pulls the selected feed (and the in-flight job state
+  // follows inside ReportFeed). The shell refreshes the board data in parallel.
   const tick = useCallback(() => loadFeed(projRef.current), [loadFeed]);
   useLive(tick, client && !!token()); // the shell gates its socket the same way
 
   // ── actions ──────────────────────────────────────────────────────────
   function chooseProject(name: string) {
     setProj(name);
+    setFolderF(name); // the containers-rail highlight follows (mockup highlightTree parity)
     if (typeof localStorage !== "undefined") localStorage.setItem(PREF_KEY, name);
   }
+
+  // The containers rail (Sidebar) is the selection control on this surface
+  // (mockup folderSelect): a project-row click scopes the feed in place —
+  // AppShell keeps us on /reporting, so we react here via folderF.
+  // "all" (the root row) means no scope; unknown folders are ignored.
+  useEffect(() => {
+    if (folderF && folderF !== "all" && projects.some((p) => p.name === folderF)) setProj(folderF);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folderF]);
 
   function onStarted(name: string, r: ReportFeedEntry & { job_id: string }) {
     // the request is live: scope the feed to the project, pull it at once —
@@ -157,6 +222,27 @@ export default function Reporting() {
     setRecordBusy(true);
     api
       .summaryGet(project.name, e.source_report_id)
+      .then((s) => setRecord(s))
+      .catch((err) => setRecordErr(err.message || String(err)))
+      .finally(() => setRecordBusy(false));
+  }
+
+  // "⤓ Raw report" — the project's full record (the current 'ludicrous' report
+  // detail), all-time. Sources the newest archived summary via the summaries
+  // list; if there is none yet, says so (a summary needs at least one job).
+  function openRawRecord() {
+    if (!project) return;
+    setRecord(null);
+    setRecordErr("");
+    setRecordBusy(true);
+    api
+      .summaries(project.name, 20)
+      .then((r) => {
+        const list = r.summaries || [];
+        if (!list.length) throw new Error("no record yet — run an AI summary for this project first");
+        const best = list.find((s) => s.level === "ludicrous") || list[0];
+        return api.summaryGet(project.name, best.id);
+      })
       .then((s) => setRecord(s))
       .catch((err) => setRecordErr(err.message || String(err)))
       .finally(() => setRecordBusy(false));
@@ -197,152 +283,73 @@ export default function Reporting() {
   if (shellErr && !projects.length)
     return <div className="m-6 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">{shellErr}</div>;
 
+  const projectJobs = project ? jobsByProject[project.name] || [] : [];
+
   return (
     <div className="min-h-screen bg-zinc-950">
       {/* ── Unified surface bar (nav-unification phase 1) — Board is one
           click on the app rail; MCP tokens / admin / log off live there too ── */}
-      <SurfaceBar title="Reports" right={<LivePill />} />
+      <SurfaceBar title="Reports" />
 
-      {/* ── dashboard: left projects & work · right the report feed ── */}
-      <div className="mx-auto grid max-w-[1240px] grid-cols-1 items-start gap-5.5 px-4 pb-24 pt-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(340px,1fr)]">
-        {/* LEFT — projects & work */}
-        <section>
-          <div className="mb-3 flex flex-wrap items-center gap-2.5">
-            <h2 className="text-[15px] font-bold text-zinc-100">Projects &amp; work</h2>
-            <span className="text-[12px] text-zinc-600">per-project reporting · no per-card digest</span>
-            <button
-              onClick={() => setWinOpen(true)}
-              className="ml-auto flex items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-gradient-to-b from-cyan-800 to-cyan-700 px-3.5 py-2 text-[12.5px] font-semibold text-cyan-50 shadow-[0_4px_18px_rgba(34,211,238,.18)] hover:brightness-110"
-            >
-              <Icon name="sparkles" size={13} /> AI summary report
-            </button>
-          </div>
+      {/* ── project context bar — the visible scope (P0 #1). Sits flush under
+          the SurfaceBar (--sbh); the snapshot rail sticks below it (--ctxh). ── */}
+      <div
+        ref={ctxRef}
+        className="sticky z-20 border-b border-zinc-800/75 bg-zinc-950/90 backdrop-blur"
+        style={{ top: "var(--sbh, 4rem)" }}
+      >
+        <div className="mx-auto flex max-w-[1240px] items-center gap-2.5 px-4 py-2">
+          <ProjectTabs projects={ordered} selected={proj} feedsByProject={feedsByProject} onSelect={chooseProject} />
+          <span className="min-w-0 flex-1" aria-hidden />
+          <button
+            onClick={openRawRecord}
+            title="the full record (ludicrous) for this project, all-time — every job, every event"
+            className="flex flex-none items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900/60 px-3 py-1.5 text-[12px] font-semibold text-zinc-300 transition-colors hover:border-zinc-500 hover:text-zinc-100"
+          >
+            <Icon name="download" size={13} /> Raw report
+          </button>
+          <button
+            onClick={() => setWinOpen(true)}
+            className="flex flex-none items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-gradient-to-b from-cyan-800 to-cyan-700 px-3.5 py-1.5 text-[12.5px] font-semibold text-cyan-50 shadow-[0_4px_18px_rgba(34,211,238,.18)] hover:brightness-110"
+          >
+            <Icon name="sparkles" size={13} /> New AI summary
+          </button>
+        </div>
+      </div>
 
-          {!projects.length && ready && (
-            <div className="rounded-xl border border-dashed border-zinc-800 p-5 text-center text-[12px] text-zinc-600">
-              no projects yet — create one on the board, then summarize it here.
-            </div>
-          )}
+      {/* ── layout A: work section · feed-first main · snapshot rail ── */}
+      <div className="mx-auto max-w-[1240px] px-4 pb-24 pt-4">
+        <WorkSection project={project} jobs={projectJobs} />
 
-          {ordered.map((p) => {
-            const pj = jobsByProject[p.name] || [];
-            const shown = pj.slice(0, MAX_CARDS);
-            const owner = p.members.find((x) => x.role === "owner")?.username;
-            const others = p.members.filter((x) => x.role !== "owner");
-            return (
-              <div key={p.name} className="mb-4 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/55">
-                {/* project head — bubble · name · goal · count · pips */}
-                <div className="flex flex-wrap items-center gap-2.5 border-b border-zinc-800/75 bg-zinc-950/40 px-3.5 py-2.5">
-                  <div className="flex items-center gap-2 text-[13.5px] font-semibold text-zinc-100">
-                    <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full border border-cyan-400/40 bg-[radial-gradient(circle_at_30%_25%,#164e63,#0a0a0c)] text-[11px] font-bold text-cyan-100">
-                      {(p.name[0] || "?").toUpperCase()}
-                    </span>
-                    {p.name}
-                    {(p.archived || p.delivered) && (
-                      <span className="rounded-md border border-zinc-700 bg-zinc-900 px-1.5 py-px text-[9.5px] font-bold uppercase tracking-wide text-zinc-500">
-                        {p.delivered ? "delivered" : "archived"}
-                      </span>
-                    )}
-                  </div>
-                  {p.goal && <span className="max-w-[460px] truncate text-[11.5px] text-zinc-600">goal — {p.goal}</span>}
-                  <div className="ml-auto flex items-center gap-2">
-                    <span className="font-mono text-[10.5px] text-zinc-600">{p.job_count} job{p.job_count === 1 ? "" : "s"}</span>
-                    {owner && (
-                      <span
-                        title={`${owner} · owner`}
-                        className="flex h-[19px] w-[19px] items-center justify-center rounded-full border border-cyan-400/70 bg-zinc-950/70 text-[9.5px] font-bold uppercase text-cyan-100 shadow-[0_0_6px_rgba(34,211,238,.3)]"
-                      >
-                        {(owner[0] || "?").toUpperCase()}
-                      </span>
-                    )}
-                    {others.slice(0, 3).map((x) => (
-                      <span
-                        key={x.username}
-                        title={`${x.username} · member`}
-                        className="flex h-[19px] w-[19px] items-center justify-center rounded-full border border-zinc-800 bg-zinc-950/70 text-[9.5px] font-bold uppercase text-zinc-400"
-                      >
-                        {(x.username[0] || "?").toUpperCase()}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {/* slim job cards (the mockup's card-job) — work jobs only;
-                    surface-scoped reporting jobs are hidden from this list */}
-                {shown.length ? (
-                  <div className="grid grid-cols-1 gap-2.5 p-3.5 xl:grid-cols-2">
-                    {shown.map((j) => {
-                      const st = STATUS[j.status] || STATUS.paused;
-                      const meta = WORKFLOW_META[j.work_type || "custom"] || WORKFLOW_META.custom;
-                      return (
-                        <Link
-                          key={j.id}
-                          href={`/job/${j.id}`}
-                          className="flex flex-col gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3 transition-all hover:-translate-y-px hover:border-zinc-600"
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <span className={`shrink-0 rounded-md border px-1.5 py-px text-[10px] font-bold ${TONE_BADGE[meta.tone] || TONE_BADGE.zinc}`}>
-                              {meta.icon} {meta.label}
-                            </span>
-                            <span className="font-mono text-[10px] text-zinc-600">job·{j.id.slice(0, 8)}</span>
-                          </div>
-                          <div className="text-[12.5px] font-medium leading-snug text-zinc-100">{j.task}</div>
-                          {j.facts && j.facts.length > 0 && (
-                            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10.5px] text-zinc-600">
-                              {j.facts.slice(0, 3).map((f) => (
-                                <span key={f.key}>
-                                  {f.key} <b className="font-semibold text-zinc-500">{f.value}</b>
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                          <div className="mt-0.5 flex items-center gap-2 text-[10.5px] text-zinc-600">
-                            <span className={`inline-flex items-center gap-1 font-semibold ${st.text}`}>
-                              <span className={`h-1.5 w-1.5 rounded-full ${st.dot} ${j.status === "active" ? "animate-pulse" : ""}`} />
-                              {j.status}
-                            </span>
-                            {j.progress_label && <span>{j.progress_label}</span>}
-                            <span className="ml-auto">
-                              {ago(j.updated_at)} · {j.agent?.name || "—"} · ${j.cost_usd ? j.cost_usd.toFixed(2) : "0.00"}
-                            </span>
-                          </div>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="p-3.5 text-[11.5px] text-zinc-600">
-                    no work jobs on this project yet — a summary needs at least one job in the range.
-                  </div>
-                )}
-                {pj.length > MAX_CARDS && (
-                  <div className="border-t border-zinc-800/75 px-3.5 py-2 text-[10.5px] text-zinc-600">
-                    +{pj.length - MAX_CARDS} more — <Link href="/" className="text-cyan-300 hover:underline">see the board →</Link>
-                  </div>
-                )}
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_292px]">
+          {/* MAIN — the report feed is the hero (P0 #2) */}
+          <main className="min-w-0">
+            {project ? (
+              <ReportFeed
+                project={project}
+                feed={feed}
+                feedErr={feedErr}
+                me={me}
+                flashId={flashId}
+                onViewRecord={openRecord}
+                onRetry={() => setWinOpen(true)} // stalled → the report window (new request to retry)
+                onCta={() => setWinOpen(true)}
+              />
+            ) : (
+              <div className="rounded-xl border border-dashed border-zinc-800 p-4 text-[11.5px] text-zinc-600">
+                pick a project above to see its report feed.
               </div>
-            );
-          })}
-        </section>
+            )}
+          </main>
 
-        {/* RIGHT — the report feed (the new store) */}
-        <aside className="lg:sticky lg:top-16">
-          {project ? (
-            <ReportFeed
-              project={project}
-              feed={feed}
-              feedErr={feedErr}
-              me={me}
-              flashId={flashId}
-              onViewRecord={openRecord}
-              onRetry={() => setWinOpen(true)} // stalled → the report window (new request to retry)
-            />
-          ) : (
-            <div className="rounded-xl border border-dashed border-zinc-800 p-4 text-[11.5px] text-zinc-600">
-              pick a project to see its report feed.
-            </div>
-          )}
-        </aside>
+          {/* RAIL — project snapshot + the one-time "how reporting works" */}
+          <aside
+            className="flex flex-col gap-3 lg:sticky"
+            style={{ top: "calc(var(--sbh, 4rem) + var(--ctxh, 0px))" }}
+          >
+            <SnapshotRail project={project} jobs={projectJobs} feed={feed || []} />
+          </aside>
+        </div>
       </div>
 
       {/* ── the window (async Start — never blocks) ── */}

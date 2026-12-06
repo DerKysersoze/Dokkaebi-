@@ -26,7 +26,13 @@ may not.
 ## Surfaces (grid · board)
 
 One unified surface bar across the app (board · job · reporting · admin); the
-surface switch lives in that bar and in **Admin → Board & display**.
+surface switch lives in that bar and in **Admin → Board & display**. The bar is
+shell-owned: `AppShell` renders a full-width sticky slot (`#surface-bar-slot`)
+right of the app rail and every page's `SurfaceBar` portals into it — so it
+spans rail→window edge on every surface, including the ones that also show the
+containers rail (board-kanban, /reporting). The slot height is published as
+`--surfacebar-h`, which the containers rail and full-height page roots reserve
+via `calc(100vh - var(--surfacebar-h))`.
 
 - **grid** (default) — the approved nav-unification bucket/minicard grid
   (mockups: `docs/mockups/nav-unification/`; engine: `web/public/grid-cards/`;

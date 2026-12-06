@@ -14,6 +14,7 @@ import time
 
 import httpx
 
+from . import keys
 from .config import settings
 
 # Circuit breaker for unreachable providers. A provider that fails once is skipped
@@ -46,7 +47,7 @@ def _clear(provider: str) -> None:
 def _openai(text: str, model: str) -> list[float]:
     r = httpx.post(
         "https://api.openai.com/v1/embeddings",
-        headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"},
+        headers={"Authorization": f"Bearer {keys.get_key('openai')}"},
         json={"model": model, "input": text},
         timeout=settings.embed_timeout_seconds,
     )
@@ -82,7 +83,7 @@ def _hash_embed(text: str, dim: int = 256) -> list[float]:
 
 def embed(text: str) -> tuple[list[float], str]:
     text = text[:2000]
-    if os.environ.get("OPENAI_API_KEY") and not _skip("openai"):
+    if keys.has_key("openai") and not _skip("openai"):  # saved (admin-console) key wins over env — docs/models-keys-plan.md
         try:
             vec = _openai(text, os.environ.get("DOKKAEBI_EMBED_MODEL", "text-embedding-3-small"))
             _clear("openai")

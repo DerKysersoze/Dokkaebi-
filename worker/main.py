@@ -173,6 +173,21 @@ def _reap_report_requests() -> None:
         log.exception("report-request reaper failed")
 
 
+def _reap_trashed_chats() -> None:
+    """Purge harness chats the user trashed more than 30 days ago (the locked
+    mockup's auto-delete, core/harness.TRASH_TTL_SECONDS) — the same worker
+    reaper idiom as the sessions / tokens / report requests above. The job
+    row goes; its events cascade."""
+    try:
+        with SessionLocal() as db:
+            n = service.reap_trashed_chats(db)
+            db.commit()
+        if n:
+            log.info("purged %d trashed harness chat(s) past their 30-day TTL", n)
+    except Exception:
+        log.exception("trashed-chat reaper failed")
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     log.info("worker started (poll every %.2fs, digest chain: %s)", settings.worker_poll_seconds, settings.digest_chain)
@@ -181,6 +196,7 @@ def main() -> None:
             _reap_sessions()
             _reap_tokens()
             _reap_report_requests()
+            _reap_trashed_chats()
             time.sleep(settings.worker_poll_seconds)
 
 

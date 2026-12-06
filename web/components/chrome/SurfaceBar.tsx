@@ -4,16 +4,18 @@
  * Surface bar — the ONE light-grey bar at the top of every surface
  * (nav-unification DEPLOY_PLAN phase 1; mockup app-rail v3 `.chead`).
  *
- *  · title · crumb · surface switch · right-side context (live pill, group-by…)
+ *  · title · crumb · surface switch · right-side context (group-by…)
  *  · the surface switch is the single source of truth for the active surface:
  *    the highlight always follows the shell's `view` pref, so switching
  *    screens never strands a highlight (the mockup's `show()` fix).
  *  · sticky: always visible while the surface content scrolls.
  *
- * Shared pieces (Seg · Crumb · LivePill) are exported so every page composes
+ * Shared pieces (Seg · Crumb) are exported so every page composes
  * the SAME bar — one visual language, no per-page headers.
  */
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./icons";
 
 export type SurfaceOpt = { value: string; label: string; icon?: IconName };
@@ -33,7 +35,14 @@ export function SurfaceBar({
   onSurface?: (v: string) => void;
   right?: React.ReactNode;
 }) {
-  return (
+  // Nav-unification phase 2: when the shell owns a slot (#surface-bar-slot —
+  // AppShell's full-width sticky row right of the app rail) the bar portals
+  // into it, so it spans rail→window edge on EVERY surface — including the
+  // ones where the containers Sidebar is visible (board-kanban, /reporting).
+  // No slot (login screen) → render inline, exactly as before.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById("surface-bar-slot")), []);
+  const header = (
     <header className="sticky top-0 z-30 flex flex-wrap items-center gap-2.5 border-b border-zinc-800/80 bg-zinc-900/70 px-4 py-3 backdrop-blur">
       <h1 className="text-[14.5px] font-bold text-zinc-100">{title}</h1>
       {crumb}
@@ -42,6 +51,7 @@ export function SurfaceBar({
       {right && <span className="flex flex-wrap items-center gap-2.5">{right}</span>}
     </header>
   );
+  return slot ? createPortal(header, slot) : header;
 }
 
 /** Segmented control (mockup `.seg`) — the surface switcher + group-by. */
@@ -93,19 +103,6 @@ export function Crumb({ name, href }: { name: string; href?: string }) {
       ) : (
         inner
       )}
-    </span>
-  );
-}
-
-/** Live indicator (mockup `.live`) — the socket streams updates in. */
-export function LivePill() {
-  return (
-    <span
-      title="Live — updates stream in over the socket"
-      className="flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300"
-    >
-      <span className="h-[7px] w-[7px] animate-pulse rounded-full bg-emerald-400" />
-      live
     </span>
   );
 }

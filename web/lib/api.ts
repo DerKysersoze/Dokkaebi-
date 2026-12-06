@@ -291,6 +291,59 @@ export type SqlQueryResult = {
   duration_ms: number;
 };
 
+// ---- AI harness (docs/ai-harness-plan.md) — the /harness chat surface ----
+export type HarnessModel = {
+  id: string;
+  label: string;
+  provider: string; // openai-compatible | openai | anthropic
+  model: string;
+  local: boolean;
+  base_url: string;
+  key_required: boolean;
+  key_configured: boolean;
+};
+export type HarnessModelsView = {
+  models: HarnessModel[];
+  chain: string[]; // the `auto` fallback order (entry ids)
+  pref: string; // the user's stored pref ("" = auto)
+  pref_resolved: string | null;
+};
+// ---- Provider API keys (docs/models-keys-plan.md) — Models & digests section ----
+// WRITE-ONLY by design: the API never returns key material (not even last-4, D6)
+// — the GET view carries STATUS only, and both routes are admin-gated (D4).
+export type ProviderKeyStatus = { set: boolean; saved: boolean; source: "saved" | "env" | "none" };
+export type ProviderKeysView = {
+  providers: Record<string, ProviderKeyStatus>;
+  encrypted: boolean; // false = plaintext fallback mode (no master key, no writable keyfile)
+  updated_at: string | null;
+};
+export type HarnessChat = {
+  id: string;
+  key: string; // "chat|<key>" — the job's identity; the client resends the RAW key (strip the prefix — POST /chat rejects "|")
+  title: string;
+  status: string;
+  archived: boolean;
+  trashed: boolean;
+  trashed_at: string | null;
+  delete_in_days: number | null; // the 30-day trash countdown
+  model: string; // the last model this chat was sent with ("" or "auto" = the chain) — the picker restores per chat
+  project: string; // the project attached to this chat ("" = none) — pinned per chat, restored on open
+  tokens_in: number;
+  tokens_out: number;
+  created_at: string;
+  updated_at: string;
+  turns?: number;
+};
+export type HarnessTurn = { seq: number; role: string; text: string; at: string };
+export type HarnessTool = {
+  seq: number; id: string; name: string; arguments: string; at: string; result_preview?: string;
+};
+export type HarnessUsage = {
+  seq: number; round: number | null; model: string | null;
+  prompt: number | null; completion: number | null; total: number | null; at: string;
+};
+export type HarnessChatDetail = HarnessChat & { turns: HarnessTurn[]; tools: HarnessTool[]; usage: HarnessUsage[] };
+
 // ---- token ----
 export function token(): string | null {
   if (typeof window === "undefined") return null;
@@ -528,12 +581,8 @@ export const api = {
     req<{ calls: MCPSessionCall[] }>(`/api/v1/sessions/${id}/calls?limit=${limit}`),
 
   // ---- Admin console (docs/mockups/admin-area/README.md; server/main.py) ----
-  adminSessions: (params = "") => req<{ sessions: MCPSession[] }>(`/api/v1/admin/sessions${params}`),
-  setSessionHidden: (id: string, hidden: boolean) =>
-    req<MCPSession>(`/api/v1/admin/sessions/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ hidden }),
-    }),
+  // (the Connections · MCP-sessions panel was removed from the console —
+  //  2026-12-06; the /api/v1/admin/sessions routes remain for API clients)
   overview: () => req<Overview>("/api/v1/admin/overview"),
 
   // two-tier settings — `null` resets a key to its env default (row deleted)
@@ -545,6 +594,15 @@ export const api = {
   // accepted server-side (omitted keys → defaults, core/settings.py).
   putAdminSettings: (payload: Record<string, boolean | number | string | Record<string, boolean | number> | null>) =>
     req<{ settings: SettingRow[] }>("/api/v1/admin/settings", { method: "PUT", body: JSON.stringify(payload) }),
+
+  // ---- provider API keys (docs/models-keys-plan.md) — Models & digests section ----
+  // Status only on GET (never values); PUT sets a key (string) or clears it (null → env fallback).
+  providerKeys: () => req<ProviderKeysView>("/api/v1/admin/provider-keys"),
+  putProviderKeys: (payload: Record<string, string | null>) =>
+    req<ProviderKeysView>("/api/v1/admin/provider-keys", { method: "PUT", body: JSON.stringify(payload) }),
+  // The $0 models-list ping (decision D5) — proves the effective key works.
+  testProviderKey: (provider: string) =>
+    req<{ ok: boolean; detail: string }>(`/api/v1/admin/provider-keys/${provider}/test`, { method: "POST" }),
 
   // ---- skill rules (docs/skill-serving-plan.md) — the server-served protocol MD ----
   // READABLE by every workspace; writes are admin tier (append-only revisions).
@@ -590,7 +648,105 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ question }),
     }),
+
+  // ---- AI harness (docs/ai-harness-plan.md) — the /harness chat surface ----
+  // The picker's one read: provisioned entries (never keys) + the auto chain + pref.
+  harnessModels: () => req<HarnessModelsView>("/api/v1/harness/models"),
+  // The rail in one read: active chats + the collapsible archived group + the
+  // trash group below it (each chat carries `archived` / `trashed` /
+  // `delete_in_days` — the 30-day countdown the trash chip shows).
+  harnessChats: () => req<{ chats: HarnessChat[] }>("/api/v1/harness/chats"),
+  // One thread: turns + tool chips (with result previews) + per-round usage —
+  // everything reconstructed from the chat job's event log (event log = truth).
+  harnessChat: (id: string) => req<HarnessChatDetail>(`/api/v1/harness/chats/${id}`),
+  // The locked mockup's rail actions: archive | restore | trash.
+  harnessChatAction: (id: string, action: "archive" | "restore" | "trash") =>
+    req<HarnessChat>(`/api/v1/harness/chats/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action }),
+    }),
 };
+
+/** One SSE line → an event object (the route's contract: `data: {json}` … `data: [DONE]`). */
+function sseEvents(chunk: string): { events: any[]; rest: string } {
+  const events: any[] = [];
+  let rest = chunk;
+  let i: number;
+  while ((i = rest.indexOf("\n\n")) !== -1) {
+    const frame = rest.slice(0, i);
+    rest = rest.slice(i + 2);
+    for (const line of frame.split("\n")) {
+      const l = line.trim();
+      if (!l.startsWith("data: ")) continue;
+      const p = l.slice(6);
+      if (p === "[DONE]") return { events, rest };
+      try {
+        events.push(JSON.parse(p));
+      } catch {
+        /* protocol noise — keep reading */
+      }
+    }
+  }
+  return { events, rest };
+}
+
+/**
+ * POST /api/v1/harness/chat — one user turn, streamed (SSE).
+ * Events (the route's contract, stable for the UI): `chat` (first — the resolved
+ * chat identity) · `model` · `delta` · `tool` / `tool_done` · `usage` · `warn`
+ * · `error` · `done` (always last, with `finish`). Loud 400/409 arrive as a
+ * thrown Error BEFORE any event (the route resolves before streaming).
+ */
+export async function harnessStreamChat(
+  payload: { chat_key: string; message: string; model: string; project?: string },
+  onEvent: (ev: any) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const r = await fetch(API + "/api/v1/harness/chat", {
+    method: "POST",
+    signal,
+    headers: {
+      "content-type": "application/json",
+      "X-Dokkaebi-Token": token() || "",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (r.status === 401) {
+    if (typeof window !== "undefined") localStorage.removeItem("dokkaebi_token");
+    const e: any = new Error("session expired — please log in again");
+    e.auth = true;
+    throw e;
+  }
+  if (!r.ok) {
+    let detail = "";
+    try {
+      detail = await r.text();
+    } catch {
+      /* no body */
+    }
+    const e: any = new Error(`${r.status} ${detail}`.trim());
+    e.http = r.status;
+    throw e;
+  }
+  const ct = r.headers.get("content-type") || "";
+  if (!ct.includes("text/event-stream") || !r.body) {
+    throw new Error("unexpected response from the harness — expected a stream");
+  }
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const { events, rest } = sseEvents(buf);
+    buf = rest;
+    for (const ev of events) onEvent(ev);
+  }
+  // flush a trailing frame (no final blank line)
+  const { events } = sseEvents(buf + "\n\n");
+  for (const ev of events) onEvent(ev);
+}
 
 export function wsUrl(): string {
   return API.replace(/^http/, "ws") + "/ws?token=" + encodeURIComponent(token() || "");

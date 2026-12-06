@@ -5,7 +5,7 @@ import Link from "next/link";
 import { api, token, setToken, AskResult, Job, SearchRow } from "../lib/api";
 import { STATUS, WorkflowBadge, ago } from "../components/ui";
 import { useShell } from "../components/AppShell";
-import { LivePill, Seg, SurfaceBar, type SurfaceOpt } from "../components/chrome/SurfaceBar";
+import { Seg, SurfaceBar, type SurfaceOpt } from "../components/chrome/SurfaceBar";
 import { WORKFLOW_META } from "../lib/workflows";
 import { Login } from "../components/board/Login";
 import { ChatSessions } from "../components/board/ChatSessions";
@@ -167,7 +167,6 @@ export default function Board() {
           />
         </span>
       )}
-      <LivePill />
     </>
   );
   const bar = (
@@ -184,7 +183,7 @@ export default function Board() {
   // its chrome — toolbars, legend — stays above the fold). The board keeps the
   // padded, scrollable page.
   return view === "grid" ? (
-    <div className="flex h-screen w-full flex-col bg-zinc-950">
+    <div className="flex w-full flex-col bg-zinc-950" style={{ height: "calc(100vh - var(--surfacebar-h, 0px))" }}>
       {bar}
       <div className="min-h-0 flex-1">
         <GridCardsShell />

@@ -9,6 +9,8 @@ __pycache__/
 *.db-journal
 .env
 mcp-host.env
+# Auto-generated at-rest encryption key for saved provider API keys
+dokkaebi-secrets.key
 scratch-build.log
 scratch-build-err.log
 

@@ -72,6 +72,7 @@ from .auth_users import issue_mcp_token
 from .auth_users import list_mcp_tokens
 from .auth_users import revoke_mcp_token
 from .settings import password_policy
+from .settings import harness_models_view
 from .credentials import issue_agent_credential
 from .credentials import rotate_agent_credential
 from .credentials import revoke_agent_credential
@@ -145,6 +146,20 @@ from .reporting import reap_stalled_requests
 from .reporting import STALE_THRESHOLD_SECONDS
 from .reporting import RECORD_MAX
 from .reporting import FEED_REQUESTED, FEED_IN_PROGRESS, FEED_FED, FEED_FAILED, FEED_STALLED
+# AI harness (docs/ai-harness-plan.md) — Phase 2 loop + chat state
+from .harness import HARNESS_AGENT_NAME, MAX_TOOL_ROUNDS, TRASH_TTL_SECONDS
+from .harness import chat_key_for
+from .harness import harness_resolve_chat
+from .harness import harness_mirror_user
+from .harness import reconstruct_history
+from .harness import harness_log_round
+from .harness import stream_chat
+from .harness import _stream_turn
+from .harness import evidence_answer
+from .harness import list_chats
+from .harness import get_chat
+from .harness import set_chat_state
+from .harness import reap_trashed_chats
 from .projects import create_project
 from .projects import list_projects
 from .projects import set_goal

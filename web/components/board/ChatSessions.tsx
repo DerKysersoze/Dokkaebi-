@@ -11,8 +11,7 @@ const t = (iso: string) =>
 
 /** Chat sessions as cards (Proposal A) — first-class board objects, replacing the
  * glance strip. A session card shows the connection's identity, window, call
- * counts, its linked job (if any), and an expandable per-call log. The Admin
- * console (Connections) keeps the full log, filters, and hide — never deletes. */
+ * counts, its linked job (if any), and an expandable per-call log. */
 export function ChatSessions({
   sessions,
   visible,
@@ -61,13 +60,6 @@ export function ChatSessions({
             recorded automatically on connect · {limit} most recent
           </span>
         </div>
-        <Link
-          href="/admin#connections"
-          title="full connection log — filters, hide"
-          className="text-[11px] text-sky-300/80 hover:text-sky-200"
-        >
-          admin console →
-        </Link>
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">

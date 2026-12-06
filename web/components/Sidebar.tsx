@@ -127,7 +127,12 @@ export function Sidebar({ folders, jobs, sessions, selected, onFolder, refresh }
 
   return (
     <aside className="hidden w-[264px] shrink-0 lg:block">
-      <div className="sticky top-0 flex h-screen flex-col gap-1 overflow-y-auto border-r border-zinc-800/70 bg-zinc-950/60 px-3 py-4 [scrollbar-width:thin]">
+      {/* nav-unification phase 2: parks below the shell-owned SurfaceBar slot
+          row — --surfacebar-h is 0px wherever no bar renders. */}
+      <div
+        className="sticky flex flex-col gap-1 overflow-y-auto border-r border-zinc-800/70 bg-zinc-950/60 px-3 py-4 [scrollbar-width:thin]"
+        style={{ top: "var(--surfacebar-h, 0px)", height: "calc(100vh - var(--surfacebar-h, 0px))" }}
+      >
         <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
           containers · all work
         </div>

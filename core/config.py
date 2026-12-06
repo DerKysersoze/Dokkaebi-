@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     digest_chain: str = "openai:gpt-4o-mini,anthropic:claude-haiku-3-5,ollama:llama3.2:3b"
     llm_timeout_seconds: float = 45.0
 
+    # Master key for the provider API keys saved in the admin console
+    # (docs/models-keys-plan.md D2): a raw Fernet key, or any passphrase
+    # (SHA-256-derived). Unset → an auto-generated key file sits next to the
+    # SQLite DB (dokkaebi-secrets.key). Set it for Postgres/multi-node deploys.
+    secrets_master_key: str = ""
+
     # Embeddings are fast calls; keep the fallback chain snappy even when a
     # provider is unreachable (local embedders should answer in milliseconds).
     embed_timeout_seconds: float = 3.0
@@ -61,6 +67,35 @@ class Settings(BaseSettings):
     # Inference can be slow; this is the upstream READ timeout (seconds), not
     # the digest-chain LLM timeout above.
     gateway_timeout_seconds: float = 600.0
+
+    # AI harness (docs/ai-harness-plan.md) — Phase 1 provider layer. The
+    # `openai-compatible` adapter covers LM Studio / Ollama / vLLM / any cloud
+    # OpenAI-compatible endpoint; `openai` + `anthropic` keep their native
+    # paths. LM Studio is the default local provision (approved decision §8.2);
+    # its local server port is NOT always 1234, so the base URL is overridable
+    # (this box serves on 1235). Keys stay env-only in the PoC.
+    lmstudio_url: str = "http://localhost:1234/v1"
+    lmstudio_model: str = "local-model"
+    openai_chat_model: str = "gpt-4o"
+    anthropic_chat_model: str = "claude-sonnet-4-20250514"
+    # `auto` fallback chain — chat_models entry ids, in order. Entries without
+    # credentials are skipped (the digest idiom); a dead local server is a call
+    # failure that falls through, not a skip.
+    harness_chain: str = "lmstudio,openai,anthropic"
+    # Local inference on a GPU can be slow (esp. reasoning models); this is the
+    # harness call timeout, separate from the digest-chain timeout above.
+    harness_timeout_seconds: float = 180.0
+    # Reasoning models spend completion budget on reasoning_content BEFORE the
+    # visible answer — 1024 got fully consumed by thinking (empty reply), so the
+    # default is 2048 (also within LM Studio's default server max). Raise for
+    # bigger briefs; the model may still stop early if its own budget runs out.
+    harness_max_tokens: int = 2048
+    # How many cards harness_project returns for one project (the user's ideal
+    # is EVERY card; 60 covers a typical project in one read — raise it, or set
+    # DOKKAEBI_HARNESS_PROJECT_CARD_LIMIT, when a project is bigger; the tool
+    # result then carries an honest 'showing the newest N of M' note).
+    harness_project_card_limit: int = 60
+
     # Worker reaper: close HTTP sessions idle past this (was hardcoded in the worker).
     reaper_idle_seconds: int = 900
     worker_poll_seconds: float = 0.5

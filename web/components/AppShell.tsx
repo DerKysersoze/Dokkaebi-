@@ -45,9 +45,12 @@ export function useShell(): Shell {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname() || "/";
-  // Standalone surfaces — no folder rail: the Admin console (Proposal B)
-  // and the SQL browser (/sql, phpMyAdmin-style table/query tool).
-  const isStandalone = pathname.startsWith("/admin") || pathname.startsWith("/sql");
+  // Standalone surfaces — no folder rail: the Admin console (Proposal B),
+  // the SQL browser (/sql, phpMyAdmin-style table/query tool), and the harness
+  // (/harness — its chat rail carries its own projects group, so the containers
+  // nav menu is redundant there; the SurfaceBar spans over to the AppRail).
+  const isStandalone =
+    pathname.startsWith("/admin") || pathname.startsWith("/sql") || pathname.startsWith("/harness");
   // The grid surface is full-bleed: its own unsorted tray replaces the
   // containers rail, so the rail is hidden on the board page in that mode.
   // grid is the default surface (deployment decision 1, 2026-11-30).
@@ -115,7 +118,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     (name: string) => {
       setFolderFState(name);
       setSelected(name); // the highlight follows the last selected item — never the default
-      if (pathname !== "/") router.push("/"); // picking a folder from any page returns to its board
+      // Picking a folder from a job page returns to its board; on /reporting the
+      // rail row IS the selection control (mockup parity: folderSelect scopes the
+      // feed in place), so stay put there instead of navigating away.
+      if (pathname !== "/" && pathname !== "/reporting") router.push("/");
     },
     [pathname, router],
   );
@@ -126,6 +132,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // login-flash on authenticated loads.
   const [client, setClient] = useState(false);
   useEffect(() => setClient(true), []);
+
+  // The shell owns the SurfaceBar slot (nav-unification phase 2): a
+  // full-width sticky row right of the app rail. Pages portal their SurfaceBar
+  // into it, so the bar spans rail→window edge on EVERY surface — including
+  // the ones that also show the 264px containers rail (board-kanban,
+  // /reporting). The row's height is published as --surfacebar-h so the
+  // containers rail and full-height page roots reserve exactly that much
+  // space; 0px when the slot is empty (login screen, bar-less surfaces).
+  const [slotEl, setSlotEl] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!slotEl) {
+      root.style.removeProperty("--surfacebar-h");
+      return;
+    }
+    const publish = () => root.style.setProperty("--surfacebar-h", `${slotEl.getBoundingClientRect().height}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(slotEl);
+    return () => ro.disconnect();
+  }, [slotEl]);
 
   return (
     <Ctx.Provider
@@ -155,17 +182,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 mockup app-rail v3). /sql keeps its standalone chrome (out of
                 scope); the login screen renders without the rail. */}
             {!pathname.startsWith("/sql") && <AppRail me={me} />}
-            {!isStandalone && !fullBleed && (
-              <Sidebar
-                folders={folders}
-                jobs={jobs}
-                sessions={sessions}
-                selected={selected}
-                onFolder={setFolderF}
-                refresh={load}
-              />
-            )}
-            <div className="min-w-0 flex-1">{children}</div>
+            {/* Right column — the shell-owned full-width SurfaceBar slot row
+                (sticky, spans rail→window edge on every surface), with the
+                containers rail | page-content row parked below it. */}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div id="surface-bar-slot" ref={setSlotEl} className="sticky top-0 z-30 w-full" />
+              <div className="flex min-h-0 flex-1">
+                {!isStandalone && !fullBleed && (
+                  <Sidebar
+                    folders={folders}
+                    jobs={jobs}
+                    sessions={sessions}
+                    selected={selected}
+                    onFolder={setFolderF}
+                    refresh={load}
+                  />
+                )}
+                <div className="min-w-0 flex-1">{children}</div>
+              </div>
+            </div>
           </div>
         </div>
       ) : (
