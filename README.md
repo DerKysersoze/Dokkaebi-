@@ -1,7 +1,7 @@
 # Dokkaebi — Agentic Work Observatory
 
 <p align="center">
-  <img src="Images/Logos/dokkaebi_02.png" alt="Dokkaebi logo" width="256">
+  <img src="Images/Logos/rounded_dok.png" alt="Dokkaebi logo" width="256">
 </p>
 
 One MCP server. Every model. Every agent's work — visible at a glance and in
